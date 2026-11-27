@@ -43,6 +43,8 @@
         "@noble/hashes": "catalog:"
     },
     "devDependencies": {
+        "@aws-sdk/credential-providers": "^3.1181.0",
+        "@mysten/aws-kms-signer": "^0.4.1",
         "@mysten/sui": "catalog:",
         "@types/node": "catalog:",
         "dotenv": "^18.0.10",
