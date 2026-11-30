@@ -43,7 +43,6 @@ import {
   fuelVariant,
   loadLocalnetWorld,
   mintAccessCap,
-  seatShell,
   signer,
 } from './helpers.js'
 
@@ -83,7 +82,6 @@ describe('power snapshot (localnet)', () => {
     verifyAdmin(createTx, config, claim)
     completeRequest(createTx, config, creation, claim)
     installPowerGrid(createTx, config, creation)
-    seatShell(createTx, config, creation)
     for (const componentId of [MAIN, SPARE]) {
       installGenerator(createTx, config, creation, {
         componentId,

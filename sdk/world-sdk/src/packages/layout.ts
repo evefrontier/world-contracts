@@ -54,7 +54,7 @@ export function layoutEditRequirement(
 }
 
 /**
- * Install the Layout with its first sections, dark, and enable the admin
+ * Install the Layout with its first sections and enable the admin
  * `layout` action its edits run under. Every listed module must already be
  * installed. Admin-gated.
  */
@@ -171,32 +171,6 @@ export function migrateModuleSection(
   ])
 }
 
-/**
- * Seat Shell `shellId` in `commandModuleId`, an installed module listed in a
- * section.
- */
-export function setShell(
-  tx: Transaction,
-  config: WorldConfig,
-  entity: TransactionArgument,
-  shellId: string,
-  commandModuleId: bigint,
-): void {
-  edit(tx, config, entity, 'set_shell', [
-    tx.pure.id(shellId),
-    tx.pure.u64(commandModuleId),
-  ])
-}
-
-/** Clear the Shell, marking the creation dark. */
-export function clearShell(
-  tx: Transaction,
-  config: WorldConfig,
-  entity: TransactionArgument,
-): void {
-  edit(tx, config, entity, 'clear_shell', [])
-}
-
 export function sectionIds(
   tx: Transaction,
   config: WorldConfig,
@@ -217,38 +191,5 @@ export function sectionModules(
   return tx.moveCall({
     target: layoutCall(config, 'section_modules'),
     arguments: [entity, tx.pure.u64(sectionId)],
-  })
-}
-
-export function shellId(
-  tx: Transaction,
-  config: WorldConfig,
-  entity: TransactionArgument,
-): TransactionResult {
-  return tx.moveCall({
-    target: layoutCall(config, 'shell_id'),
-    arguments: [entity],
-  })
-}
-
-export function commandModuleId(
-  tx: Transaction,
-  config: WorldConfig,
-  entity: TransactionArgument,
-): TransactionResult {
-  return tx.moveCall({
-    target: layoutCall(config, 'command_module_id'),
-    arguments: [entity],
-  })
-}
-
-export function hasShell(
-  tx: Transaction,
-  config: WorldConfig,
-  entity: TransactionArgument,
-): TransactionResult {
-  return tx.moveCall({
-    target: layoutCall(config, 'has_shell'),
-    arguments: [entity],
   })
 }

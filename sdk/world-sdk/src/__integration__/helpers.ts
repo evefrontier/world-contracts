@@ -4,7 +4,7 @@ import 'dotenv/config'
 import { bcs } from '@mysten/sui/bcs'
 import type { Signer } from '@mysten/sui/cryptography'
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519'
-import { Transaction, type TransactionArgument } from '@mysten/sui/transactions'
+import { Transaction } from '@mysten/sui/transactions'
 import { expect } from 'vitest'
 import {
   createWorldClient,
@@ -18,7 +18,6 @@ import type { WorldConfig } from '../config/types.js'
 import { componentIdFromName } from '../packages/component-id.js'
 import { mintAccess } from '../packages/core.js'
 import { balanceOf } from '../packages/inventory.js'
-import { installLayout, setShell } from '../packages/layout.js'
 import { POWER_SCALE } from '../packages/power.js'
 import {
   deriveVariantId,
@@ -40,19 +39,6 @@ export const keypair = Ed25519Keypair.fromSecretKey(privateKey)
 export const signer = keypair.toSuiAddress()
 
 export const GRID_ID = componentIdFromName('power_grid')
-/** Same placeholder the Move tests seat: `object::id_from_address(@0x5E11)`. */
-export const SHELL_ID = '0x5e11'
-
-/** Seat a Shell in the power grid so the grid can switch things on. */
-export function seatShell(
-  tx: Transaction,
-  config: WorldConfig,
-  entity: TransactionArgument,
-): void {
-  installLayout(tx, config, entity, [{ sectionId: 1n, moduleIds: [GRID_ID] }])
-  setShell(tx, config, entity, SHELL_ID, GRID_ID)
-}
-
 export function loadLocalnetWorld(): {
   config: WorldConfig
   client: WorldClient
