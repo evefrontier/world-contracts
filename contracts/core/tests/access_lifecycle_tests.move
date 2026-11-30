@@ -244,3 +244,29 @@ fun current_cap_cannot_be_destroyed() {
     destroy_parked(&mut scenario, creation_id, character_id);
     abort
 }
+
+// === Detach ===
+
+#[test]
+fun migrate_copies_policy_to_section() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let from_id = shared_entity(&mut scenario, 1, OWNER);
+    let to_id = shared_entity(&mut scenario, 2, OWNER);
+    run(&mut scenario, OWNER, from_id, RELEASE);
+
+    ts::next_tx(&mut scenario, ADMIN);
+    let mut from = ts::take_shared_by_id<Entity>(&scenario, from_id);
+    let mut to = ts::take_shared_by_id<Entity>(&scenario, to_id);
+    let acl = take_acl(&scenario);
+    from.policy_mut().set_manifest(option::some(object::id_from_address(@0x1A)));
+    let mut req = access::migrate(&from, &mut to, scenario.ctx());
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    to.complete_request(req);
+    assert!(to.policy().is_released());
+    assert!(to.policy().manifest() == from.policy().manifest());
+    ts::return_shared(acl);
+    ts::return_shared(to);
+    ts::return_shared(from);
+    scenario.end();
+}
