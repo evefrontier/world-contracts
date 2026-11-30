@@ -5,7 +5,7 @@ import type {
   TransactionResult,
 } from '@mysten/sui/transactions'
 import { deriveObjectID } from '@mysten/sui/utils'
-import { mvrName } from '../config/env.js'
+import { mvrName, typePackageId } from '../config/env.js'
 import { variantRegistry } from '../config/shared-objects.js'
 import type { WorldConfig } from '../config/types.js'
 import { verifyAdmin } from './core.js'
@@ -76,7 +76,7 @@ export function deriveVariantId(
   config: WorldConfig,
   key: VariantKeyInput,
 ): string {
-  const variantPkg = config.packageOverrides?.[VARIANT_PACKAGE]
+  const variantPkg = typePackageId(config, VARIANT_PACKAGE)
   if (!variantPkg) {
     throw new Error(
       `cannot derive variant id for env "${config.env}" offline: no variant package id (only local/CI supply packageOverrides)`,

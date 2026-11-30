@@ -1,4 +1,4 @@
-import type { Env, Network } from './types.js'
+import type { Env, Network, WorldConfig } from './types.js'
 
 export const MVR_ORG = '@evefrontier'
 
@@ -32,4 +32,12 @@ export function mvrName(env: Env, pkg: string): string {
   }
   const slug = pkg.replace(/_/g, '-')
   return `${MVR_ORG}/world-${slug}${envProfile(env).suffix}`
+}
+
+/** Package id for type tags and derived ids: the original id if known, else the override. */
+export function typePackageId(
+  config: WorldConfig,
+  pkg: string,
+): string | undefined {
+  return config.packageOriginalIds?.[pkg] ?? config.packageOverrides?.[pkg]
 }

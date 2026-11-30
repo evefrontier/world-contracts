@@ -18,4 +18,6 @@ export interface WorldConfig {
   chainId: string
   sharedObjects: Record<string, SharedObjectRef>
   packageOverrides?: Record<string, string>
+  /** Short package name -> original id; types and derived ids keep it across upgrades. */
+  packageOriginalIds?: Record<string, string>
 }

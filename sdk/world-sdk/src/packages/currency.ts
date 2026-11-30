@@ -2,7 +2,7 @@ import type {
   Transaction,
   TransactionObjectArgument,
 } from '@mysten/sui/transactions'
-import { mvrName } from '../config/env.js'
+import { mvrName, typePackageId } from '../config/env.js'
 import type { WorldConfig } from '../config/types.js'
 
 const CURRENCY_PACKAGE = 'currency'
@@ -14,8 +14,12 @@ export function currencyPackage(config: WorldConfig): string {
   )
 }
 
+/** `EVE` coin type; uses the original package id, which the type keeps across upgrades. */
 export function eveCoinType(config: WorldConfig): string {
-  return `${currencyPackage(config)}::EVE::EVE`
+  const pkg =
+    typePackageId(config, CURRENCY_PACKAGE) ??
+    mvrName(config.env, CURRENCY_PACKAGE)
+  return `${pkg}::EVE::EVE`
 }
 
 export interface TransferEveArgs {

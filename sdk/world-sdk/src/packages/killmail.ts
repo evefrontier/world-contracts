@@ -1,7 +1,7 @@
 import { bcs } from '@mysten/sui/bcs'
 import type { Transaction, TransactionArgument } from '@mysten/sui/transactions'
 import { deriveObjectID } from '@mysten/sui/utils'
-import { mvrName } from '../config/env.js'
+import { mvrName, typePackageId } from '../config/env.js'
 import { killmailRegistry } from '../config/shared-objects.js'
 import type { WorldConfig } from '../config/types.js'
 import { deriveObjectId, verifySponsor } from './core.js'
@@ -47,7 +47,7 @@ export function killmailObjectId(
   config: WorldConfig,
   key: KillmailKeyInput,
 ): string {
-  const killmailPkg = config.packageOverrides?.[KILLMAIL_PACKAGE]
+  const killmailPkg = typePackageId(config, KILLMAIL_PACKAGE)
   if (!killmailPkg) {
     throw new Error(
       `cannot derive killmail object id for env "${config.env}" offline: no killmail package id (only local/CI supply packageOverrides)`,
