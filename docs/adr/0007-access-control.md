@@ -39,9 +39,11 @@ Who can do what by default:
 | Refuel, switch power and modules, move cargo | The owner and everyone on the main list (or the list set for that action) |
 | Edit a manifest and its lists | Whoever holds that manifest's list cap (its author) |
 | Choose the Creation's manifest, set rules, set open | Owner only |
+| Dock at the Creation | The owner and everyone on the main list (or the list set for docking); anyone if open or Abandoned |
+| Use a module with a modal (Refinery, Printer, Nursery, Nest...) through the docking clamp | The owner and everyone on the main list, action by action (or the list set for that action); anyone if open or Abandoned |
 | Release, recall, abandon | Owner only, from the game client (sponsored) |
 | Claim (become owner) | Released: a character on the main list (anyone, with no manifest attached). Abandoned: any character. Never through open. The game server checks this and claims as admin |
-| Install, uninstall, destroy, merge, split, dock | The game server. It decides who may ask (e.g. merge only if you own both); the chain trusts it |
+| Install, uninstall, destroy, merge, split, undock | The game server. It decides who may ask (e.g. merge only if you own both); the chain trusts it |
 
 Key behaviours:
 
@@ -266,6 +268,8 @@ instead of `owner_requirement()`.
 | `CargoIn` / `CargoOut` | `deposit*` / `withdraw*` between Creations | any app |
 | `Refuel` | `deposit_fuel`, `deposit_fuel_item` | game client (sponsored) |
 | `GameCargoIn` / `GameCargoOut` | moving items between the game and the Creation | game client (sponsored) |
+| `Dock` | `entity::dock`, on the target's request | game server |
+| `UseModule` | modal module actions the game server runs (no chain call) | game server |
 
 ### How a check resolves
 
@@ -293,6 +297,9 @@ Game-client actions (refuel, game cargo) only honour a rule that is "anyone" (`[
 build list checks. That way a builder rule can never lock members out of
 refuelling. Open never covers claim or owner-only actions.
 
+`Dock` is checked on the Creation being docked to; the docking side stays
+admin-only, and `undock` needs no permission.
+
 ### Actions
 
 | Who                               | Can                                                                                                                       |
@@ -301,7 +308,7 @@ refuelling. Open never covers claim or owner-only actions.
 | Owner + game server               | `release`, `recall`, `abandon` (built by the game client, game-sponsored)                                                 |
 | Manifest author (list cap holder) | Create a manifest, add or rename lists, add or remove members                                                             |
 | Member                            | Prove they are on a list                                                                                                  |
-| Game server                       | Dock, detach a section (copy the policy, mint its cap), merge, claim |
+| Game server                       | Dock (after `Dock`), undock, detach a section (copy the policy, mint its cap), merge, claim |
 | The contract itself               | Create the policy with every Creation                                                                                     |
 
 Attaching needs the manifest's author (list cap holder) or a character on the
@@ -344,8 +351,6 @@ original cap's holder.
 - Merge: only Creations the owner owns, or one claimed in the merge. The absorbing
 Creation keeps its owner and policy; stale caps are deleted with
 `destroy_stale_access`.
-- Docking isn't checked by access rules; the game server enforces it for the
-actions it sponsors.
 
 ### Builder extensions
 
@@ -391,8 +396,7 @@ contract).
 2. Builder rules on refuel and game cargo: needs the game server to sponsor
 
    builder calls safely (templates plus an allowlist).
-3. Owner-only rules per action.
-4. Which in-game actions are shared and which are owner-only is game design's
+3. Which in-game actions are shared and which are owner-only is game design's
 
    call. The chain only enforces sharing for actions that are on chain.
 
@@ -403,5 +407,5 @@ Creations and updates everywhere at once; builders reuse the same policy for
 their own rules, permissions and lists; the owner cap can live in any contract.
 
 **Harder:** every owner-gated handler moves to a named permission; frequent removals need a transaction (a list is stale
-until edited); the game server stays responsible for checking presence, docking,
+until edited); the game server stays responsible for checking presence, `UseModule`,
 which Shells go into Command Modules and the claiming character.
