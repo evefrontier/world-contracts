@@ -1,86 +1,81 @@
 # World Contracts
 
-Sui Move smart contracts for EVE Frontier.
+Sui Move smart contracts for EVE Frontier, built on the modular **Entity / Component** architecture
+([ADR 0002](docs/adr/0002-modular-architecture.md)).
 
-## Quick Start
+| Path | What |
+|---|---|
+| [`contracts/`](contracts/) | Move packages (`core`, `character`, `inventory`, `power`, …, `currency`) |
+| [`sdk/world-sdk/`](sdk/world-sdk/) | TypeScript SDK ([`README`](sdk/world-sdk/README.md)) |
+| [`scripts/`](scripts/) | Deploy, MVR and CI helpers |
+| [`docker/`](docker/) | Release, integration and localnet snapshot images ([`README`](docker/README.md)) |
+| [`deployments/<env>/`](deployments/) | Deployment records (`world.json`) per environment |
+| [`docs/`](docs/) | ADRs, [Move conventions](docs/move-conventions.md), [release process](docs/releasing.md) |
 
-### Prerequisites
-- Docker (only for containerized deployment)
-- OR Sui CLI + Node.js (for local development)
+The v0 `world::` assembly model is no longer on `main`; its final state is tagged [`v0`](https://github.com/evefrontier/world-contracts/tree/v0).
 
-### Setup
+## Contributing
 
-1. **Create environment file and configure:**
-   ```bash
-   cp env.example .env
-   ```
+`main` is the only long-lived branch. Branch off `main` and open your PR into `main`; PRs are
+squash-merged. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/releasing.md](docs/releasing.md).
 
-2. **Get your private key:**
-   ```bash
-   # If you have an existing Sui wallet:
-   sui keytool export --key-identity YOUR_ADDRESS
-   
-   # Or generate a new one:
-   sui keytool generate ed25519
-   
-   # Copy the private key (without 0x prefix) to .env
-   ```
+## Local development
 
-## Docker Deployment
+Prerequisites: [Sui CLI](https://docs.sui.io/guides/developer/getting-started/sui-install) (see
+`SUI_VERSION` in [`docker/Dockerfile`](docker/Dockerfile)), Node.js (version in [`.nvmrc`](.nvmrc))
+and pnpm (`corepack enable`).
 
-### Build Image
 ```bash
-docker build -t world-contracts:latest --target release-stage -f docker/Dockerfile .
+pnpm install
+pnpm run build          # build all Move packages
+pnpm run test           # Move unit tests
+pnpm run lint           # Move lint
+pnpm run fmt:check      # Move formatting
+pnpm run lint:ts:check  # TypeScript lint/format (biome)
 ```
 
-### Deploy & Configure
+SDK checks: `pnpm --filter @evefrontier/world-sdk typecheck` and `... test`.
+
+### Deploy to a local node
+
+Start a localnet and fund your active address, then deploy the world packages and the EVE currency:
+
 ```bash
+sui start --with-faucet --force-regenesis
+```
+
+```bash
+./scripts/deploy-world.sh localnet
+```
+
+```bash
+./scripts/deploy-currency.sh localnet
+```
+
+The manifest is written to `deployments/localnet/world.json`.
+
+### Integration tests
+
+Integration tests run the SDK against a deterministic localnet in Docker. See
+[`docker/README.md`](docker/README.md#integration-tests).
+
+## Docker release image
+
+The release image deploys the world packages to a network:
+
+```bash
+cp env.example .env   # set SUI_NETWORK and DEPLOYER_PRIVATE_KEY
+docker build -t world-contracts:latest --target release-stage -f docker/Dockerfile .
 docker run --rm \
   -v "$(pwd)/.env:/app/.env:ro" \
   -v "$(pwd)/deployments:/app/deployments" \
   world-contracts:latest
 ```
 
-On failure, check `deployments/<env>/deploy.log` for details.
+On failure, check `deployments/<env>/deploy.log`. Shared environments (`dev`, `test`, `uat`,
+`live`) are deployed by the GitHub workflows, not by hand: see [docs/releasing.md](docs/releasing.md).
 
 ## Localnet snapshot image
 
-For a **pre-baked Sui localnet** Docker image (deployed contracts, Postgres-backed indexer, and object IDs for downstream integration tests), see **[`docker/README.md`](docker/README.md)**. It covers how to run the stack with [`docker/docker-compose-snapshot-image.yml`](docker/docker-compose-snapshot-image.yml) and where the image is published on GitHub Container Registry.
-
-## Local Development
-
-### Install Dependencies
-```bash
-npm install
-```
-
-### Build Contracts
-```bash
-npm run build
-```
-
-### Run Tests
-```bash
-npm run test
-```
-
-### Deploy Locally
-
-Deploys the Move packages (`core`, then `character`) to a **running** localnet. Start a
-local node first (e.g. `sui start --with-faucet --force-regenesis`) and fund your active
-address from the faucet.
-
-```bash
-./scripts/deploy-world.sh localnet
-```
-
-### Progress on V1 
-TODO 
-- Docker files update 
-- All README's
-- Workflows 
-   - integration test
-   - publish to mvr 
-   - publish sdks
-   - deploy workflow 
-
+A pre-baked localnet image (deployed contracts, indexer, object IDs for downstream tests) is
+published to GHCR. See [`docker/README.md`](docker/README.md).

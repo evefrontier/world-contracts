@@ -1,0 +1,84 @@
+# Branching, releasing and deploying
+
+## Branching
+
+`main` is the only long-lived branch.
+
+1. Branch off `main`: `git switch -c feat/my-change origin/main`.
+2. Open a PR into `main`. To merge it needs:
+   - the three checks: **Contracts (format, lint, test)**, **SDK (format, typecheck, test)**,
+     **Integration tests (localnet)**;
+   - one approval from a code owner (`@evefrontier/smart-contract-services`);
+   - every review thread resolved.
+3. Squash-merge. `main` requires linear history, so merge commits are not allowed.
+
+There is no `dev` branch to keep in sync. Environments are chosen by **tag** and **deploy input**,
+not by branch.
+
+## Releasing an image
+
+A release is a git tag on `main`. Pushing it runs the **Release** workflow
+([`release.yml`](../.github/workflows/release.yml)): full Move CI in Docker, then the multi-arch
+release image and localnet snapshot image are pushed to GHCR.
+
+| Tag | Use | Image tags pushed |
+|---|---|---|
+| `dev-vX.Y.Z` | dev builds | `dev-vX.Y.Z` only |
+| `vX.Y.Z` | stable releases (test, uat, live) | `X.Y.Z`, `X.Y`, `X`, `latest` |
+
+```bash
+git fetch --tags origin
+git tag -l 'dev-v*' --sort=-v:refname | head -1   # latest dev tag; pick the next number
+git tag dev-v1.2.0 origin/main
+git push origin dev-v1.2.0
+```
+
+Wait for the **Release** run for that tag to go green before deploying.
+
+## Deploying
+
+Deploys are manual: **Actions → Deploy World** ([`deploy.yml`](../.github/workflows/deploy.yml))
+or **Deploy Currency** ([`deploy-currency.yml`](../.github/workflows/deploy-currency.yml)).
+Run them **from `main`**.
+
+| Input | Meaning |
+|---|---|
+| `image_tag` | The released image to deploy, e.g. `dev-v1.2.0` or `v1.2.0` |
+| `env` | `dev`, `test`, `uat` or `live` (`live` is mainnet; the rest are testnet) |
+| `mode` | `upgrade`: new version of the existing packages. `deploy`: fresh publish plus MVR `set_network` |
+| `version` | On-chain package version the MVR git metadata is recorded for (`1` after a fresh publish, then `2`, `3`, … per upgrade) |
+
+Each GitHub environment holds its own keys and rules:
+
+| Environment | Approval | Can run from |
+|---|---|---|
+| `dev` | none | `main` (and `dev` while it exists) |
+| `test` | none | `main` (and `dev` while it exists) |
+| `uat` | `smart-contract-services` | `main` |
+| `live` | `smart-contract-services`, not the person who started it | `main` |
+| `suins` | `smart-contract-services`, not the person who started it | `main` |
+
+After the deploy, the workflow opens a **`deploy(<env>): <image_tag>`** PR into `main` with the
+updated `contracts/*/Published.toml` and `deployments/<env>/world.json`. Review and merge it: those
+files are the record of what is on chain, and the next upgrade and the SDK presets read them.
+
+### Typical flows
+
+- **Dev:** merge PRs → tag `dev-vX.Y.Z` → Release → Deploy World (`env: dev`, `mode: upgrade`) →
+  merge the records PR.
+- **Stable:** tag `vX.Y.Z` → Release → Deploy World to `test`, then `uat`, then `live`, approving
+  each → merge each records PR.
+- **Currency:** same, with **Deploy Currency**. Its `mode` defaults to `deploy`; use `upgrade` for an
+  existing currency package.
+
+## Other workflows
+
+- **Pull Request Validation** ([`pr.yml`](../.github/workflows/pr.yml)) runs on every PR into `main`.
+- **Publish Integration Image** ([`publish-integration-image.yml`](../.github/workflows/publish-integration-image.yml))
+  rebuilds the integration image when its Dockerfile, entrypoints, genesis files or `.nvmrc` change
+  on `main`, or on demand.
+
+## History
+
+Until the v1 release (#316) work landed on `dev` and was merged to `main` in batches. The v0
+`world::` model's final state on `main` is tagged `v0`.
