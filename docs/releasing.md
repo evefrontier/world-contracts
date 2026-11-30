@@ -42,7 +42,7 @@ Run them **from `main`**.
 
 | Input | Meaning |
 |---|---|
-| `image_tag` | The released image to deploy, e.g. `dev-v1.2.0` or `v1.2.0` |
+| `image_tag` | The released image to deploy, e.g. `dev-v1.2.0`, or `1.2.0` for stable tag `v1.2.0` (stable images drop the `v`) |
 | `env` | `dev`, `test`, `uat` or `live` (`live` is mainnet; the rest are testnet) |
 | `mode` | `upgrade`: new version of the existing packages. `deploy`: fresh publish plus MVR `set_network` |
 | `version` | On-chain package version the MVR git metadata is recorded for (`1` after a fresh publish, then `2`, `3`, … per upgrade) |
@@ -65,10 +65,26 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 
 - **Dev:** merge PRs → tag `dev-vX.Y.Z` → Release → Deploy World (`env: dev`, `mode: upgrade`) →
   merge the records PR.
-- **Stable:** tag `vX.Y.Z` → Release → Deploy World to `test`, then `uat`, then `live`, approving
-  each → merge each records PR.
+- **Stable:** tag `vX.Y.Z` → Release → Deploy World (`image_tag: X.Y.Z`) to `test`, then `uat`,
+  then `live`, approving each → merge each records PR.
 - **Currency:** same, with **Deploy Currency**. Its `mode` defaults to `deploy`; use `upgrade` for an
   existing currency package.
+
+### First deploy to an environment
+
+`upgrade` needs the environment in each `contracts/*/Published.toml`; today only `dev` is recorded,
+so the first v1 deploy to `test`, `uat` or `live` must use `mode: deploy`, `version: 1`.
+
+`deploy` checks that `deployments/<env>/world.json` has an MVR `appCap` for every world package.
+`test`, `uat` and `live` lack them for `creation`, `variant`, `power`, `generic_module` and
+`killmail`. Before the first deploy, register each missing one (once, by hand, with the
+`@evefrontier` mainnet key active) and merge the updated `world.json` into `main`:
+
+```bash
+./scripts/mvr.sh bootstrap-appcap <env> <pkg>
+```
+
+If the AppCap already exists, record it with `./scripts/mvr.sh set-appcap <env> <pkg> <appCapId>`.
 
 ## Other workflows
 

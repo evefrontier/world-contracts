@@ -48,9 +48,19 @@ sui start --with-faucet --force-regenesis
 ./scripts/deploy-world.sh localnet
 ```
 
+The currency step also finalizes EVE through the SDK, which signs with `SUI_PRIVATE_KEY` (it does
+not read the Sui CLI keystore). Export the active address's key first:
+
+```bash
+export SUI_PRIVATE_KEY="$(sui keytool export --key-identity "$(sui client active-address)" --json | jq -r .exportedPrivateKey)"
+```
+
 ```bash
 ./scripts/deploy-currency.sh localnet
 ```
+
+If the publish succeeded but finalizing failed, set the key and rerun only
+`ENV=localnet pnpm --filter @evefrontier/world-sdk finalize:eve`.
 
 The manifest is written to `deployments/localnet/world.json`.
 
