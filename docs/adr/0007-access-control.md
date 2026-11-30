@@ -27,39 +27,43 @@ Five ideas:
 | Idea                              | In plain words                                                                                                                                                                              |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Owner**                         | The builder at first, then whoever or who claimed it. On chain: whoever holds the Creation's owner cap. The owner can always do everything. A Creation always has an owner until someone claims it. |
-| **DataItems/Manifest/SharedList** | A shared object holding one or more named lists of characters (and bot or org wallets), e.g. a tribe's *members*, *haulers* and *controllers*. Someone creates it and keeps it up to date, e.g. a tribe officer. It is not part of a Creation: one manifest can be used by many Creations. |
+| **Manifest**                      | A shared object holding one list of characters (and bot or org wallets), e.g. a tribe's *members*. Its author creates it and keeps it up to date, e.g. a tribe officer. It is not part of a Creation: one manifest can be used by many Creations, and a tribe makes one per role (*members*, *haulers*). |
 | **Permission**                    | A name for a kind of action: switch the grid, run a module, refuel, move cargo, and so on. Actions ask for a permission instead of "the owner".                                             |
-| **Policy**                        | Settings on each Creation: which manifest it follows and its main list, optional rules per permission, an **open** switch that lets anyone do shared actions (never claim). |
-| **Rule**                          | What someone other than the owner must meet for a permission: by default "be on the main list"; it can also be another list in the manifest, "anyone", or a builder's own check.        |
+| **Policy**                        | Settings on each Creation: which manifest it follows (its main manifest), optional rules per permission or per action, an **open** switch that lets anyone do what has no rule (never claim). |
+| **Rule**                          | What someone other than the owner must meet for a permission: by default "be on the main manifest"; it can also be another manifest, "anyone", or a builder's own check.        |
 
 Who can do what by default:
 
 | Action | Who |
 |---|---|
-| Refuel, switch power and modules, move cargo | The owner and everyone on the main list (or the list set for that action) |
-| Edit a manifest and its lists | Whoever holds that manifest's list cap (its author) |
+| Refuel, switch power and modules, move cargo | The owner and everyone on the main manifest (or the manifest set for that action) |
+| Edit a manifest | Whoever holds that manifest's cap (its author) |
 | Choose the Creation's manifest, set rules, set open | Owner only |
-| Dock at the Creation | The owner and everyone on the main list (or the list set for docking); anyone if open or Abandoned |
-| Use a module with a modal (Refinery, Printer, Nursery, Nest...) through the docking clamp | The owner and everyone on the main list, action by action (or the list set for that action); anyone if open or Abandoned |
+| Dock at the Creation | The owner and everyone on the main manifest (or the manifest set for docking); anyone if open or Abandoned |
+| Use a module with a modal (Refinery, Printer, Nursery, Nest...) through the docking clamp | The owner and everyone on the main manifest, action by action (or the manifest set for that action); anyone if open or Abandoned |
 | Release, recall, abandon | Owner only, from the game client (sponsored) |
-| Claim (become owner) | Released: a character on the main list (anyone, with no manifest attached). Abandoned: any character. Never through open. The game server checks this and claims as admin |
+| Claim (become owner) | Released: a character on the main manifest (anyone, with no manifest attached). Abandoned: any character. Never through open. The game server checks this and claims as admin |
 | Install, uninstall, destroy, merge, split, undock | The game server. It decides who may ask (e.g. merge only if you own both); the chain trusts it |
 
 Key behaviours:
 
 - **Ownership moves only through the owner.** The owner releases the Creation
-so a character on the main list can claim it, or abandons it so any character
+so a character on the main manifest can claim it, or abandons it so any character
 can. Nobody takes an Owned Creation.
 - **Always an owner.** Three states, Owned, Released and Abandoned. The owner
 keeps the cap until a claim mints a new one to someone else.
-- **Abandon is final.** It also opens the Creation to everyone; nothing switches
-it back, and any character can claim it.
+- **Abandon is final.** Anyone may then use the Creation, whatever rules it has;
+nothing switches it back, and any character can claim it.
 - **The manifest stays.** Changing owner keeps the manifest and rules attached
 until the owner replaces them.
 - **The owner always wins.** Removing the owner from the manifest doesn't take
 their Creation away.
-- **One pointer per Creation.** A Creation follows one manifest. A new owner
-swaps all its lists at once by attaching a different manifest.
+- **One main manifest per Creation.** A Creation follows one main manifest; a
+rule can point one permission or action at another manifest (e.g. *haulers* for
+cargo). A new owner swaps the main manifest with one change.
+- **Per-action rules win.** A rule for one action beats the permission's rule,
+and both beat the Creation-wide settings (open and the main manifest). Only the
+owner and an Abandoned Creation come first.
 - **The chain records no Shell.** Shells still exist in game; only the owner's go
 into a Creation's Command Modules, and the game server enforces that. The chain
 records no Shell and no Command Module. Nothing shuts down when a player
@@ -76,14 +80,14 @@ sequenceDiagram
     participant Builder as Player (Member)
     participant Game as Game server
     participant Chain as Creation (chain)
-    participant List as Tribe manifest
+    participant List as Tribe manifests
 
-    Officer->>List: create manifest with lists: list1, list2
+    Officer->>List: create manifests: members, haulers
     Builder->>Game: build Creation
     Game->>Chain: build + policy (no manifest), owner cap to Player(Member)
-    Builder->>Chain: attach Tribe manifest, main list = members (Member is on it or its author)
-    Builder->>Chain: cargo -> list1
-    Note over Chain,List: Creation now follows the tribe manifest
+    Builder->>Chain: attach members as main manifest (Member is on it or its author)
+    Builder->>Chain: cargo -> haulers manifest
+    Note over Chain,List: Creation now follows the tribe manifests
     Officer->>List: add or remove a member
     Note over Chain,List: applies at once to every Creation using the manifest
 ```
@@ -99,7 +103,7 @@ sequenceDiagram
     Member->>Chain: interact("operate_grid")
     Chain-->>Member: Request [sign SwitchGrid]
     Member->>Chain: resolve(policy)
-    Chain-->>Member: Request [be on Manifest / main list]
+    Chain-->>Member: Request [be on the main manifest]
     Member->>List: verify_character(member, character cap)
     Member->>Chain: complete request, grid on
 ```
@@ -120,7 +124,7 @@ sequenceDiagram
     Game->>Chain: access::release, owner cap, sponsored by game
     Note over Chain: Policy.status = Released
     Next->>Game: board or place a Shell (in game)
-    Game->>Game: check status = Released and Next is a character on the main list
+    Game->>Game: check status = Released and Next is a character on the main manifest
     Game->>Chain: one admin tx: mint_access to Next's Character (replaces the old cap), settle_claim
     Note over Chain: Next owner, can keep or replace the manifest
 ```
@@ -136,10 +140,10 @@ sequenceDiagram
 
     Owner->>Game: press "Abandon" and confirm (in game)
     Game->>Chain: access::abandon, owner cap, sponsored by game
-    Note over Chain: Policy.status = Abandoned, open = true, old owner still holds the cap
+    Note over Chain: Policy.status = Abandoned (anyone may use it), old owner still holds the cap
     Anyone->>Game: board or place a Shell (in game)
     Game->>Game: check status = Abandoned and Anyone is a character
-    Game->>Chain: one admin tx: mint_access to Anyone's Character (replaces the old cap), settle_claim (status = Owned, open = false)
+    Game->>Chain: one admin tx: mint_access to Anyone's Character (replaces the old cap), settle_claim (status = Owned)
 ```
 
 **5. Creation lifecycle**
@@ -150,8 +154,8 @@ stateDiagram-v2
     Owned --> Owned: hand over (cap transfer)
     Owned --> Released: release
     Released --> Owned: recall
-    Owned --> Abandoned: abandon (sets open)
-    Released --> Abandoned: abandon (sets open)
+    Owned --> Abandoned: abandon
+    Released --> Abandoned: abandon
     Released --> Owned: claim by a manifest member (game server)
     Abandoned --> Owned: claim by anyone (game server)
 ```
@@ -162,30 +166,30 @@ stateDiagram-v2
 sequenceDiagram
     participant Officer
     participant QM as Quartermaster
-    participant DAO as Tribe contract (holds the list cap)
-    participant M as Tribe manifest (members, haulers)
+    participant DAO as Tribe contract (holds both manifest caps)
+    participant M as Tribe manifests (members, haulers)
     participant Bob as Bob (hauler)
     participant Game as Game client
     participant C as Member A's Creation
 
-    Note over C,M: Creation follows the tribe manifest: main list = members, cargo = haulers
+    Note over C,M: Creation follows the tribe manifests: main = members, cargo = haulers
     Officer->>DAO: add Alice to members
     DAO->>DAO: check: Officer may edit members
-    DAO->>M: add Alice to "members"
+    DAO->>M: add Alice to members
     QM->>DAO: add Bob to haulers
     DAO->>DAO: check: Quartermaster may edit haulers
-    DAO->>M: add Bob to "haulers"
+    DAO->>M: add Bob to haulers
     Bob->>Game: move cargo into Member A's Creation
-    Game->>M: is Bob on "haulers"?
+    Game->>M: is Bob on haulers?
     M-->>Game: yes
     Game->>C: cargo moved
-    Note over M,C: the same edits apply at once to every Creation following the manifest
+    Note over M,C: the same edits apply at once to every Creation following these manifests
 ```
 
-The tribe contract holds the manifest's list cap and decides who may edit which
-list (here: officers edit *members*, the quartermaster edits *haulers*; it could
+The tribe contract holds each manifest's cap and decides who may edit which
+one (here: officers edit *members*, the quartermaster edits *haulers*; it could
 also be a vote). The game only checks the list. Each member chooses to follow
-the tribe manifest on their own Creation, and can switch away. A group that
+the tribe manifests on their own Creation, and can switch away. A group that
 needs to control the Creation itself (so a member can't switch away) holds the
 owner cap in its contract and lends it out by its own rules.
 
@@ -208,29 +212,22 @@ depend on.
 ### Data model
 
 ```move
-// core::access_list — the manifest
-public struct AccessList has store {
+// core::manifest — one shared list
+public struct Manifest has key {     // shared, usable by many Creations
+    id: UID,
+    version: u64,
+    cap_id: ID,
     name: String,                    // e.g. "members", "haulers"
     characters: Table<ID, bool>,     // character entity ids
     wallets: Table<address, ID>,     // bot / org key -> the character it acts for
 }
-public struct SharedAccessList has key {   // shared, usable by many Creations
-    id: UID,
-    version: u64,
-    cap_id: ID,
-    list: Table<ID, AccessList>,     // list id -> list; no duplicates
-}
-public struct ListCap has key, store { id: UID, manifest_id: ID }   // holder = author
-public struct ListRef has copy, drop, store {   // one list inside a SharedAccessList
-    manifest: ID,                    // the SharedAccessList's object id
-    list: ID,                        // the list's key in its table
-}
+public struct ManifestCap has key, store { id: UID, manifest_id: ID }   // holder = author
 
 // core::access — a component on every Creation
 public struct Policy has store {
-    open: bool,                                      // anyone meets every permission
+    open: bool,                                      // anyone meets a permission that has no rule
     status: Status,                                  // Owned (default), Released or Abandoned
-    main_list: Option<ListRef>,                      // the attached manifest and its main list; none = owner only
+    manifest: Option<ID>,                            // the main manifest; none = owner only
     rules: VecMap<RuleKey, vector<Requirement>>,
 }
 public enum Status has copy, drop, store { Owned, Released, Abandoned }
@@ -240,14 +237,14 @@ public struct RuleKey has copy, drop, store {
 }
 ```
 
-- **The list cap is the author's key** for the whole manifest. An officer keeps
-it in their wallet; handing the manifest over is a transfer; a DAO stores it
-inside its own object and can give each role its own edit rights.
-- **Lists are never deleted**, only emptied, so no Creation can point at a
-missing list. A builder retires a role by emptying it.
-- **A list rule** is `[Member(ListRef)]`, for a list inside the attached
-manifest. The attached manifest is `main_list.manifest`, so a main list can't
-exist without a manifest.
+- **The manifest cap is the author's key.** An officer keeps it in their wallet;
+handing the manifest over is a transfer; a DAO stores it inside its own object
+and decides who may edit.
+- **One list per manifest.** A tribe with roles makes one manifest per role.
+Manifests are never deleted, only emptied, so no Creation can point at a
+missing one.
+- **A list rule** is `[Member(manifest_id)]`. It can name any manifest the owner
+could attach (one they authored or are on), not only the main one.
 - **Ownership state** is `Policy.status`: Owned (default), Released or
 Abandoned. A Creation always has an owner, the cap holder, in each; ownership
 changes only at a claim or a hand-over.
@@ -281,19 +278,27 @@ Then either the owner presents the owner cap (`verify_owner`), or
 flowchart TD
     A[Action needs permission P] --> O{Owner cap presented?}
     O -- yes --> Pass[Pass]
-    O -- no --> Open{Policy open?}
-    Open -- yes --> Pass
-    Open -- no --> R1{Rule for P + this action?}
+    O -- no --> Ab{Abandoned?}
+    Ab -- yes --> Pass
+    Ab -- no --> R1{Rule for P + this action?}
     R1 -- yes --> Use[Push that rule]
     R1 -- no --> R2{Rule for P?}
     R2 -- yes --> Use
-    R2 -- no --> M{Main list set?}
-    M -- yes --> Mem[Push: be on the main list]
+    R2 -- no --> Open{Policy open?}
+    Open -- yes --> Pass
+    Open -- no --> M{Main manifest set?}
+    M -- yes --> Mem[Push: be on the main manifest]
     M -- no --> Refuse[Refuse: owner only]
 ```
 
+A rule always beats the Creation-wide settings: a rule for one action beats the
+permission's rule, and both beat `open` and the main manifest. So an owner can
+open a Creation and still keep one action to a list. Only the owner and an
+Abandoned Creation come first: once abandoned, anyone may use it whatever rules
+the old owner left.
+
 Game-client actions (refuel, game cargo) only honour a rule that is "anyone" (`[]`) or a single list
-(`[Member(ListRef)]`); any other rule is skipped, because the game client can only
+(`[Member(manifest_id)]`); any other rule is skipped, because the game client can only
 build list checks. That way a builder rule can never lock members out of
 refuelling. Open never covers claim or owner-only actions.
 
@@ -304,18 +309,17 @@ admin-only, and `undock` needs no permission.
 
 | Who                               | Can                                                                                                                       |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Owner                             | Choose the manifest and its main list, point an action at another list, set other rules, open the Creation to everyone|
+| Owner                             | Choose the main manifest, point a permission or action at another manifest, set other rules, open the Creation to everyone|
 | Owner + game server               | `release`, `recall`, `abandon` (built by the game client, game-sponsored)                                                 |
-| Manifest author (list cap holder) | Create a manifest, add or rename lists, add or remove members                                                             |
-| Member                            | Prove they are on a list                                                                                                  |
+| Manifest author (cap holder)      | Create a manifest, rename it, add or remove members                                                                       |
+| Member                            | Prove they are on a manifest                                                                                              |
 | Game server                       | Dock (after `Dock`), undock, detach a section (copy the policy, mint its cap), merge, claim |
 | The contract itself               | Create the policy with every Creation                                                                                     |
 
-Attaching needs the manifest's author (list cap holder) or a character on the
-chosen main list. Replacing or
-detaching the manifest removes every rule that points at a list of the old
-manifest, permission-wide and per-action. Lists are never deleted, only
-emptied. Anyone in a request satisfies a permission with `access::verify_owner`
+Attaching a manifest, as the main one or in a rule, needs its author (cap
+holder) or a character on it. Replacing or detaching the main manifest changes
+only the main manifest; rules that name a manifest stay until the owner clears
+them. Manifests are never deleted, only emptied. Anyone in a request satisfies a permission with `access::verify_owner`
 (owner cap) or `access::resolve` (the rule).
 
 Every handler ships a `*_template` for PTB discovery (see
@@ -328,21 +332,20 @@ Every handler ships a `*_template` for PTB discovery (see
 - The owner always passes; ownership comes from the cap, not a list.
 - A rule is all-of; an empty rule means anyone. Rules and the manifest survive
 a change of owner.
-- The owner attaches a manifest they authored or whose main list they are on.  
-Per-action lists come from that manifest.
+- The owner attaches a manifest, as the main one or in a rule, that they
+authored or are on.
+- A rule for one action beats the permission's rule, which beats `open` and the
+main manifest. Only the owner and an Abandoned Creation come first.
 - Modules keep running while fuel and power allow, and cargo moves while its inventory is online.
 
 **Ownership**
 
 - There is always an owner: the cap holder. It changes only by hand-over (cap
 transfer, status kept) or a claim.
-- `release`: Owned → Released; `recall`: back to Owned. `abandon`: → Abandoned
-and open; final (`release`, `recall`, `set_open` abort). All need the owner cap,
-so a vault or DAO must lend it.
-- Claim (game server, one admin transaction): Released → a main-list character
-(anyone with no manifest); Abandoned → any character; never a wallet; first
-claim wins. `mint_access` to the claimant + `settle_claim` (Owned; closed if it
-was Abandoned).
+- Claim (game server, one admin transaction): Released → a character on the main
+manifest (anyone with no manifest); Abandoned → any character; never a wallet;
+first claim wins. `mint_access` to the claimant + `settle_claim` (status back to
+Owned).
 
 **Structure** (game server, admin)
 
@@ -359,7 +362,7 @@ Creation keeps its owner and policy; stale caps are deleted with
 | Hold the owner cap in a vault, DAO or multisig | Send it to their object; lend it with `access_cap::receive` and a return-only receipt; it must lend the cap for release, recall or abandon, so nobody takes the Creation without it |
 | Add their own checks (roles, votes, tokens, limits) | Owner sets them as a permission's rule, for every action or one named action |
 | Add permissions for their own components | Push `access::requirement<MyPerm>()`; the same policy governs it |
-| Run a manifest from a contract | Keep the list cap in their object; give roles their own edit rights over single lists; edit after a vote, role change or token check |
+| Run manifests from a contract | Keep each manifest's cap in their object (one manifest per role); decide who may edit which; edit after a vote, role change or token check |
 | Add owner-enabled actions | `entity::enable_action` with their own requirements |
 | Follow Creations, not owners | Views and events for owner, manifest, rules, open switch and ownership state |
 
@@ -369,7 +372,8 @@ Creation keeps its owner and policy; stale caps are deleted with
 |---|---|---|
 | One cap per action | Rejected | Only one holder per action, so many members can't share a right |
 | Tribe holds the owner cap, members borrow it by role | Left to builders | Every borrow writes one shared object, and the borrower gets every owner right |
-| One list per shared object | Rejected | A new owner re-points every list, and the game reads many objects |
+| Several named lists in one manifest | Later | One swap changes every list, but it needs list ids, a main-list pointer and rule clean-up on replace|
+| Author proves edits with their Character's cap | Rejected | Only the admin creates Entities, so a contract couldn't be an author |
 | A list stored on each Creation | Rejected | A tribe edits every Creation on each join or leave |
 | A contract replaces the owner cap | Later | Needs a game decision; a claim still resets it |
 | Separate settings for game-client actions | Later | One rules map gives the same protection with fewer functions |
@@ -379,9 +383,10 @@ Creation keeps its owner and policy; stale caps are deleted with
 This ADR keeps the first version small. Later steps build on the same model:
 
 - **Authorship with proof:** hand a manifest to a specific character, or to a
-contract that agrees, instead of transferring the list cap.
-- **Lists from several authors** on one Creation, e.g. a tribe's members plus an
-ally's haulers.
+contract that agrees, instead of transferring the manifest cap.
+- **Grouped lists:** several named lists in one manifest, so a new owner swaps
+them all at once. Additive: lists as dynamic fields on `Manifest` and a new
+requirement type for them.
 - **Builder rules on game-client actions:** refuel and game cargo run builder
 checks through PTB templates and a sponsor allowlist.
 - **A contract as owner:** a contract replaces the owner cap entirely, or keeps
