@@ -72,6 +72,11 @@ public struct AccessCapCreated has copy, drop {
     entity: ID,
 }
 
+public struct AccessCapDestroyed has copy, drop {
+    cap_id: ID,
+    entity: ID,
+}
+
 // === Public Functions ===
 
 public fun owner_requirement(): Requirement {
@@ -193,6 +198,16 @@ public(package) fun mint(entity: ID, owner: address, transferable: bool, ctx: &m
     event::emit(AccessCapCreated { cap_id, entity });
     transfer::transfer(cap, owner);
     cap_id
+}
+
+/// Delete a borrowed cap, consuming its receipt. `entity::destroy_stale_access`
+/// checks the cap is stale first.
+public(package) fun destroy(cap: AccessCap, receipt: ReturnReceipt) {
+    let ReturnReceipt { origin: _, cap_id, return_only: _ } = receipt;
+    assert!(object::id(&cap) == cap_id, EReceiptMismatch);
+    let AccessCap { id, version: _, entity, transferable: _ } = cap;
+    event::emit(AccessCapDestroyed { cap_id, entity });
+    id.delete();
 }
 
 // === Private Functions ===

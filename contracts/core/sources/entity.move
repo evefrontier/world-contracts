@@ -67,6 +67,8 @@ const EWrongSource: vector<u8> = b"Source is neither this entity nor docked with
 const ESelfDock: vector<u8> = b"Entity cannot be docked to itself";
 #[error(code = 17)]
 const EReservedRequirement: vector<u8> = b"Owner actions cannot hold access requirements";
+#[error(code = 18)]
+const ECapNotStale: vector<u8> = b"AccessCap is still the entity's current cap";
 
 // === Constants ===
 
@@ -212,6 +214,20 @@ public fun borrow_access(
     let (cap, receipt) = access_cap::borrow(&mut entity.id, entity_cap, ticket);
     assert!(entity.access_cap_id == option::some(object::id(entity_cap)), EStaleAccessCap);
     (cap, receipt)
+}
+
+/// Delete a cap parked on this Character once it no longer opens `creation`
+/// (claimed by someone else, merged or revoked). `character_cap` must be current.
+public fun destroy_stale_access(
+    character: &mut Entity,
+    character_cap: &AccessCap,
+    creation: &Entity,
+    ticket: Receiving<AccessCap>,
+) {
+    let (cap, receipt) = character.borrow_access(character_cap, ticket);
+    assert!(cap.entity() == creation.id.to_inner(), ECapEntityMismatch);
+    assert!(creation.access_cap_id != option::some(object::id(&cap)), ECapNotStale);
+    access_cap::destroy(cap, receipt);
 }
 
 /// Put a borrowed cap back on this entity, consuming the receipt.
@@ -570,10 +586,14 @@ public(package) fun policy_mut(entity: &mut Entity): &mut Policy {
     df::borrow_mut(&mut entity.id, PolicyKey())
 }
 
-/// Lock the entity and start a request against it.
-public(package) fun locked_request(entity: &mut Entity, requires: vector<Requirement>): Request {
+/// Lock the entity and start a request against it; `requires` in declared order.
+public(package) fun locked_request(
+    entity: &mut Entity,
+    mut requires: vector<Requirement>,
+): Request {
     assert!(entity.version == VERSION, EWrongVersion);
     entity.lock();
+    requires.reverse();
     request::new(option::some(entity.id.to_inner()), requires)
 }
 

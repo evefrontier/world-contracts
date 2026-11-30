@@ -7,9 +7,10 @@ module core::access;
 
 use core::{
     access_cap::{Self, AccessCap},
+    admin_service,
     entity::Entity,
     manifest::{Self, Manifest, ManifestCap},
-    policy::{Self, RuleKey},
+    policy::{Self, RuleKey, Status},
     request::{Frame, Request},
     requirement::{Self, Requirement}
 };
@@ -30,6 +31,14 @@ const ENotListed: vector<u8> = b"Character is not on this manifest";
 const EReservedRequirement: vector<u8> = b"A rule cannot hold access or manifest requirements";
 #[error(code = 5)]
 const ENoRule: vector<u8> = b"No rule is set for this permission and action";
+#[error(code = 6)]
+const ENotOwned: vector<u8> = b"Only an Owned entity can be released";
+#[error(code = 7)]
+const ENotReleased: vector<u8> = b"Only a Released entity can be recalled";
+#[error(code = 8)]
+const EAlreadyAbandoned: vector<u8> = b"Entity is already abandoned";
+#[error(code = 9)]
+const ENotClaimable: vector<u8> = b"Only a Released or Abandoned entity can be claimed";
 
 // === Structs ===
 
@@ -50,6 +59,11 @@ public struct ManifestAttached has copy, drop {
 
 public struct ManifestDetached has copy, drop {
     entity_id: ID,
+}
+
+public struct StatusChanged has copy, drop {
+    entity_id: ID,
+    status: Status,
 }
 
 public struct RuleChanged has copy, drop {
@@ -186,6 +200,27 @@ public fun clear_rule<P>(
     owner_request(entity)
 }
 
+/// Let a character on the main manifest claim the entity. Owner, game-sponsored.
+public fun release(entity: &mut Entity, _ctx: &mut TxContext): Request {
+    assert!(entity.policy().is_owned(), ENotOwned);
+    set_status(entity, policy::released());
+    ownership_request(entity)
+}
+
+/// Cancel a release. Owner, game-sponsored.
+public fun recall(entity: &mut Entity, _ctx: &mut TxContext): Request {
+    assert!(entity.policy().is_released(), ENotReleased);
+    set_status(entity, policy::owned());
+    ownership_request(entity)
+}
+
+/// Give the entity up: anyone may use or claim it. Final. Owner, game-sponsored.
+public fun abandon(entity: &mut Entity, _ctx: &mut TxContext): Request {
+    assert!(!entity.policy().is_abandoned(), EAlreadyAbandoned);
+    set_status(entity, policy::abandoned());
+    ownership_request(entity)
+}
+
 // === View Functions ===
 
 /// Permission name `P` is recorded under in rules.
@@ -198,7 +233,30 @@ public fun permission_of(requirement: &Requirement): ascii::String {
     bcs::new(requirement.data()).peel_vec_u8().to_ascii_string()
 }
 
+// === Admin Functions ===
+
+/// Mark a Released or Abandoned entity Owned again after the game server
+/// minted the claimant's cap. Admin only.
+public fun settle_claim(entity: &mut Entity, _ctx: &mut TxContext): Request {
+    let policy = entity.policy();
+    assert!(policy.is_released() || policy.is_abandoned(), ENotClaimable);
+    set_status(entity, policy::owned());
+    entity.locked_request(vector[admin_service::admin_requirement()])
+}
+
 // === Private Functions ===
+
+fun set_status(entity: &mut Entity, status: Status) {
+    entity.policy_mut().set_status(status);
+    event::emit(StatusChanged { entity_id: entity.id(), status });
+}
+
+fun ownership_request(entity: &mut Entity): Request {
+    entity.locked_request(vector[
+        admin_service::sponsor_requirement(),
+        access_cap::owner_requirement(),
+    ])
+}
 
 fun owner_request(entity: &mut Entity): Request {
     entity.locked_request(vector[access_cap::owner_requirement()])
