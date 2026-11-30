@@ -18,7 +18,8 @@ RUN apt-get -o Acquire::Retries=3 update \
     && apt-get clean && rm -rf /var/lib/apt/lists/* \
     && command -v curl >/dev/null && command -v git >/dev/null && command -v jq >/dev/null && command -v dos2unix >/dev/null
 
-# Node from nodejs.org at the exact version in .nvmrc (native arch).
+# Node from nodejs.org at the exact version in .nvmrc (native arch),
+# checked against SHASUMS256.txt.
 COPY .nvmrc /tmp/.nvmrc
 RUN NODE_VERSION="$(tr -d '[:space:]' < /tmp/.nvmrc)" \
     && case "$(uname -m)" in \
@@ -26,11 +27,15 @@ RUN NODE_VERSION="$(tr -d '[:space:]' < /tmp/.nvmrc)" \
     aarch64 | arm64) node_arch=arm64 ;; \
     *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;; \
     esac \
-    && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_arch}.tar.gz" \
-    | tar -xz -C /usr/local --strip-components=1 \
+    && node_tar="node-v${NODE_VERSION}-linux-${node_arch}.tar.gz" \
+    && node_url="https://nodejs.org/dist/v${NODE_VERSION}" \
+    && cd /tmp \
+    && curl -fsSLO "${node_url}/${node_tar}" \
+    && curl -fsSL "${node_url}/SHASUMS256.txt" | grep "  ${node_tar}\$" | sha256sum -c - \
+    && tar -xzf "${node_tar}" -C /usr/local --strip-components=1 \
     && node -v | grep -qx "v${NODE_VERSION}" \
     && npm install -g "pnpm@${PNPM_VERSION}" \
-    && rm /tmp/.nvmrc
+    && rm /tmp/.nvmrc "/tmp/${node_tar}"
 
 ENV PATH="/root/.local/bin:/root/.suiup/bin:${PATH}"
 RUN curl -sSfL https://raw.githubusercontent.com/MystenLabs/suiup/main/install.sh | sh \
