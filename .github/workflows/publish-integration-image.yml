@@ -5,11 +5,11 @@ name: Publish Integration Image
 #
 # Triggers:
 #   - manual dispatch (ad-hoc refresh, e.g. after a Sui version bump)
-#   - push to main/dev touching docker/** or .nvmrc (keeps the image from going stale)
+#   - push to main touching the integration image files or .nvmrc (keeps the image from going stale)
 on:
   workflow_dispatch:
   push:
-    branches: [main, dev]
+    branches: [main]
     paths:
       - 'docker/Dockerfile.integration'
       - '.nvmrc'
