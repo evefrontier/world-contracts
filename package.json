@@ -27,7 +27,7 @@
     "@mysten/prettier-plugin-move": "^0.3.3",
     "@mysten/sui": "^2.0.0",
     "@noble/hashes": "^1.8.0",
-    "dotenv": "^17.2.3",
+    "dotenv": "^18.0.10",
     "prettier": "^3.7.4"
   },
   "author": "EVE Frontier",
