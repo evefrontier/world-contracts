@@ -68,7 +68,8 @@ owner and an Abandoned Creation come first.
 into a Creation's Command Modules, and the game server enforces that. The chain
 records no Shell and no Command Module. Nothing shuts down when a player
 leaves: modules run while fuel and power allow. Dark/Cold means no power.
-- **Every Creation has a policy**
+- **Every Creation has a policy.** `entity::new` adds it to every entity, so
+none can exist without one and it can't be uninstalled.
 
 ### End-to-end flows
 
@@ -222,7 +223,7 @@ public struct Manifest has key {     // shared, usable by many Creations
 }
 public struct ManifestCap has key, store { id: UID, manifest_id: ID }   // holder = author
 
-// core::access — a component on every Creation
+// core::access — on every entity, added by entity::new
 public struct Policy has store {
     open: bool,                                      // anyone meets a permission that has no rule
     status: Status,                                  // Owned (default), Released or Abandoned
@@ -249,6 +250,14 @@ Abandoned. A Creation always has an owner, the cap holder, in each; ownership
 changes only at a claim or a hand-over.
 - `Request` gains `action: Option<String>` (set by `entity::interact`) so a
 rule can target one named action.
+- **Owner-only actions skip the policy.** Policy edits and `release`, `recall`,
+`abandon` require the owner cap directly (`access_cap::Owner`, plus the sponsor
+for the last three) and never go through `resolve`, so no rule or `open` can
+reach them. `set_rule` and `entity::enable_action` reject requirement types
+defined in `core::access`; `set_rule` also rejects `Member`, so every list rule
+goes through the attach check (`set_list_rule`).
+- **A member proves who they are** with their Character's current cap, held in
+their wallet or borrowed from a vault.
 
 ### Permissions
 
@@ -294,10 +303,10 @@ open a Creation and still keep one action to a list. Only the owner and an
 Abandoned Creation come first: once abandoned, anyone may use it whatever rules
 the old owner left.
 
-Game-client actions (refuel, game cargo) only honour a rule that is "anyone" (`[]`) or a single list
-(`[Member(manifest_id)]`); any other rule is skipped, because the game client can only
-build list checks. That way a builder rule can never lock members out of
-refuelling. Open never covers claim or owner-only actions.
+A rule is pushed as it is, never skipped. The game client can only build "anyone"
+(`[]`) or single-list (`[Member(manifest_id)]`) checks, so a builder rule on refuel
+or game cargo leaves that action to the owner in game; it never widens access.
+Open never covers claim or owner-only actions.
 
 `Dock` is checked on the Creation being docked to; the docking side stays
 admin-only, and `undock` needs no permission.
@@ -309,9 +318,9 @@ admin-only, and `undock` needs no permission.
 | Owner                             | Choose the main manifest, point a permission or action at another manifest, set other rules, open the Creation to everyone|
 | Owner + game server               | `release`, `recall`, `abandon` (built by the game client, game-sponsored)                                                 |
 | Manifest author (cap holder)      | Create a manifest, rename it, add or remove members                                                                       |
-| Member                            | Prove they are on a manifest                                                                                              |
+| Member                            | Prove they are on a manifest with their Character's current cap                                                          |
 | Game server                       | Dock (after `Dock`), undock, detach a section (copy the policy, mint its cap), merge, claim |
-| The contract itself               | Create the policy with every Creation                                                                                     |
+| `entity::new`                     | Add the policy to every entity                                                                                            |
 
 Attaching a manifest, as the main one or in a rule, needs its author (cap
 holder) or a character on it. Replacing or detaching the main manifest changes
@@ -393,13 +402,10 @@ contract).
 
 ## Open questions
 
-1. Should `set_rule` and `enable_action` reject core markers (e.g. `EditAccess`,
-
-   `Ownership`) so a rule can never act as the owner? Yes 
-2. Builder rules on refuel and game cargo: needs the game server to sponsor
+1. Builder rules on refuel and game cargo: needs the game server to sponsor
 
    builder calls safely (templates plus an allowlist). 
-3. Which in-game actions are shared and which are owner-only is game design's
+2. Which in-game actions are shared and which are owner-only is game design's
 
    call. The chain only enforces sharing for actions that are on chain.
 
