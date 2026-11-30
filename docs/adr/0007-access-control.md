@@ -223,8 +223,9 @@ public struct Manifest has key {     // shared, usable by many Creations
 }
 public struct ManifestCap has key, store { id: UID, manifest_id: ID }   // holder = author
 
-// core::access — on every entity, added by entity::new
+// core::policy — on every entity, added by entity::new; core::access edits it
 public struct Policy has store {
+    version: u64,
     open: bool,                                      // anyone meets a permission that has no rule
     status: Status,                                  // Owned (default), Released or Abandoned
     manifest: Option<ID>,                            // the main manifest; none = owner only
@@ -232,9 +233,12 @@ public struct Policy has store {
 }
 public enum Status has copy, drop, store { Owned, Released, Abandoned }
 public struct RuleKey has copy, drop, store {
-    permission: TypeName,                            // with_original_ids
+    permission: ascii::String,                       // type name, with_original_ids
     action: Option<String>,                          // none = every action
 }
+
+// core::access — the permission requirement
+public struct Access(TypeName) has drop;             // pushed by access::requirement<P>()
 ```
 
 - **The manifest cap is the author's key.** An officer keeps it in their wallet;
@@ -245,6 +249,8 @@ Manifests are never deleted, only emptied, so no Creation can point at a
 missing one.
 - **A list rule** is `[Member(manifest_id)]`. It can name any manifest the owner
 could attach (one they authored or are on), not only the main one.
+- **Permission names** are stored as type-name strings, so `resolve` can look a
+rule up from the popped requirement without knowing `P`.
 - **Ownership state** is `Policy.status`: Owned (default), Released or
 Abandoned. A Creation always has an owner, the cap holder, in each; ownership
 changes only at a claim or a hand-over.
@@ -355,8 +361,8 @@ Owned).
 
 **Structure** (game server, admin)
 
-- Detach: the new section copies the policy and gets a cap minted to the
-original cap's holder.
+- Detach: the new section copies the policy (`access::migrate`) and gets a cap
+minted to the original cap's holder.
 - Merge: only Creations the owner owns, or one claimed in the merge. The absorbing
 Creation keeps its owner and policy; stale caps are deleted with
 `destroy_stale_access`.
@@ -405,7 +411,12 @@ contract).
 1. Builder rules on refuel and game cargo: needs the game server to sponsor
 
    builder calls safely (templates plus an allowlist). 
-2. Which in-game actions are shared and which are owner-only is game design's
+2. How `Dock` is met on chain. Docking is admin-sent, so neither the owner cap
+   nor a member's Character cap is in the transaction; only open, Abandoned or
+   an empty rule could pass `resolve`. Options: the game server checks the
+   policy off chain (as for `UseModule`), or an admin-vouched member proof.
+   Not implemented until decided.
+3. Which in-game actions are shared and which are owner-only is game design's
 
    call. The chain only enforces sharing for actions that are on chain.
 
