@@ -15,11 +15,22 @@ RUN apt-get -o Acquire::Retries=3 update \
     git \
     jq \
     dos2unix \
-    && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
-    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends nodejs \
-    && npm install -g "pnpm@${PNPM_VERSION}" \
     && apt-get clean && rm -rf /var/lib/apt/lists/* \
-    && command -v curl >/dev/null && command -v git >/dev/null && command -v jq >/dev/null && command -v dos2unix >/dev/null && command -v node >/dev/null
+    && command -v curl >/dev/null && command -v git >/dev/null && command -v jq >/dev/null && command -v dos2unix >/dev/null
+
+# Node from nodejs.org at the exact version in .nvmrc (native arch).
+COPY .nvmrc /tmp/.nvmrc
+RUN NODE_VERSION="$(tr -d '[:space:]' < /tmp/.nvmrc)" \
+    && case "$(uname -m)" in \
+    x86_64) node_arch=x64 ;; \
+    aarch64 | arm64) node_arch=arm64 ;; \
+    *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_arch}.tar.gz" \
+    | tar -xz -C /usr/local --strip-components=1 \
+    && node -v | grep -qx "v${NODE_VERSION}" \
+    && npm install -g "pnpm@${PNPM_VERSION}" \
+    && rm /tmp/.nvmrc
 
 ENV PATH="/root/.local/bin:/root/.suiup/bin:${PATH}"
 RUN curl -sSfL https://raw.githubusercontent.com/MystenLabs/suiup/main/install.sh | sh \
