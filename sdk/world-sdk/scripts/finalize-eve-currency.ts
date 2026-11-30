@@ -18,7 +18,7 @@ const CURRENCY_PACKAGE = 'currency'
 
 interface Manifest {
   chainId: string
-  packages: Record<string, { publishedAt: string }>
+  packages: Record<string, { originalId?: string; publishedAt: string }>
   sharedObjects: Record<string, SharedObjectRef>
   mvr?: Record<string, unknown>
 }
@@ -46,7 +46,9 @@ async function main(): Promise<void> {
   const deployDir = join(repoRoot, 'deployments', deployEnv)
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest
 
-  const packageId = manifest.packages[CURRENCY_PACKAGE]?.publishedAt
+  // Types keep the package's original id across upgrades.
+  const pkg = manifest.packages[CURRENCY_PACKAGE]
+  const packageId = pkg?.originalId ?? pkg?.publishedAt
   if (!packageId) {
     throw new Error(`world.json missing packages.${CURRENCY_PACKAGE}`)
   }

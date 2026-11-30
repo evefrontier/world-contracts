@@ -42,8 +42,12 @@ fi
 CHAIN_ID=$(sui client chain-identifier)
 pnpm exec tsx ts-scripts/build-manifest.ts "$DEPLOY_DIR" "$ENV" "$CHAIN_ID" "$PKG"
 
-echo "Finalizing EVE currency for $ENV ..."
-ENV="$ENV" pnpm --filter @evefrontier/world-sdk finalize:eve
+# Only a publish creates the Currency; an upgrade keeps the existing registration
+# (build-manifest preserves sharedObjects.eveCurrency).
+if [[ "$MODE" == "publish" ]]; then
+    echo "Finalizing EVE currency for $ENV ..."
+    ENV="$ENV" pnpm --filter @evefrontier/world-sdk finalize:eve
+fi
 
 echo "Done ('$MODE') currency to $ENV."
 echo "  Manifest: $DEPLOY_DIR/world.json"
