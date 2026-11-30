@@ -27,7 +27,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          files="$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')"
+          files="$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')"
           code="$(grep -vE '(\.md$|^docs/|^LICENSE$|(^|/)env\.example$)' <<<"$files" || true)"
           if [[ -n "$files" && -z "$code" ]]; then docs_only=true; else docs_only=false; fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
