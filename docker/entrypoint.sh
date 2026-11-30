@@ -6,19 +6,14 @@ set -euo pipefail
 source /app/scripts/lib.sh
 setup   # cd /app + load .env if present
 
-ENV="${SUI_NETWORK:-localnet}"
+# Same logical env names as the deploy scripts (localnet|dev|test|uat|live).
+ENV=$(get_env "${SUI_NETWORK:-localnet}")
 
-# ── Determine RPC URL ────────────────────────────────────────────────────────
-case "$ENV" in
-    testnet)  RPC_URL="${SUI_RPC_URL:-https://fullnode.testnet.sui.io:443}" ;;
-    devnet)   RPC_URL="${SUI_RPC_URL:-https://fullnode.devnet.sui.io:443}" ;;
-    mainnet)  RPC_URL="${SUI_RPC_URL:-https://fullnode.mainnet.sui.io:443}" ;;
-    localnet) RPC_URL="${SUI_RPC_URL:-http://127.0.0.1:9000}" ;;
-    *)        echo "Error: Invalid SUI_NETWORK '$ENV'"; exit 1 ;;
-esac
+# ── Determine RPC URL (SUI_RPC_URL overrides the env default) ────────────────
+RPC_URL="${SUI_RPC_URL:-$(get_rpc "$ENV")}"
 
 echo "======================================"
-echo "  Environment : $ENV"
+echo "  Environment : $ENV ($(get_network "$ENV"))"
 echo "  RPC URL     : $RPC_URL"
 echo "======================================"
 

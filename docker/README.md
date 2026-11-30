@@ -72,8 +72,12 @@ on-chain create arg). Use the ids from that file.
 ## Release image
 
 Env-agnostic deploy vehicle: given `SUI_NETWORK` + `DEPLOYER_PRIVATE_KEY` (via
-`.env` or env vars) it deploys the world and writes `world.json`. Logical envs
-(dev/uat/test/live) and MVR are handled by a separate downstream workflow.
+`.env` or env vars) it runs `scripts/deploy-world.sh` and writes
+`deployments/<env>/world.json`. `SUI_NETWORK` takes the same env names as the
+deploy scripts: `localnet`, `dev`, `test`, `uat` (testnet) or `live` (mainnet).
+The RPC URL comes from `get_rpc` in `scripts/lib.sh`; set `SUI_RPC_URL` to
+override it. MVR is out of scope; shared envs normally deploy through
+`.github/workflows/deploy.yml`.
 
 ```bash
 docker compose -f docker/compose.yml run --rm deploy   # reads ../.env
