@@ -6,7 +6,7 @@ import type {
   TransactionResult,
 } from '@mysten/sui/transactions'
 import { deriveObjectID } from '@mysten/sui/utils'
-import { mvrName } from '../config/env.js'
+import { mvrName, typePackageId } from '../config/env.js'
 import { adminAcl, objectRegistry } from '../config/shared-objects.js'
 import type { SharedObjectRef, WorldConfig } from '../config/types.js'
 
@@ -14,7 +14,7 @@ const CORE_PACKAGE = 'core'
 
 function requirementTypeTag(config: WorldConfig): string {
   const prefix =
-    config.packageOverrides?.[CORE_PACKAGE] ?? mvrName(config.env, CORE_PACKAGE)
+    typePackageId(config, CORE_PACKAGE) ?? mvrName(config.env, CORE_PACKAGE)
   return `${prefix}::requirement::Requirement`
 }
 
@@ -42,7 +42,7 @@ export function deriveObjectId(
   config: WorldConfig,
   key: EntityKeyInput,
 ): string {
-  const coreId = config.packageOverrides?.[CORE_PACKAGE]
+  const coreId = typePackageId(config, CORE_PACKAGE)
   if (!coreId) {
     throw new Error(
       `cannot derive object id for env "${config.env}" offline: no core package id (only local/CI supply packageOverrides)`,

@@ -8,7 +8,7 @@ import type { SharedObjectRef, WorldConfig } from './types.js'
 
 interface WorldManifest {
   chainId: string
-  packages: Record<string, { publishedAt: string }>
+  packages: Record<string, { originalId?: string; publishedAt: string }>
   sharedObjects: Record<string, SharedObjectRef>
 }
 
@@ -41,11 +41,14 @@ export function loadWorldConfig(path: string): WorldConfig {
     parseSharedObjectRef(sharedObjects[key], `${path}: sharedObjects.${key}`)
   }
 
+  // publishedAt is the call target; originalId is what types and derived ids use.
   const packageOverrides: Record<string, string> = {}
+  const packageOriginalIds: Record<string, string> = {}
   for (const [pkg, entry] of Object.entries(manifest.packages ?? {})) {
     if (!entry.publishedAt)
       throw new Error(`${path}: package "${pkg}" missing publishedAt`)
     packageOverrides[pkg] = entry.publishedAt
+    packageOriginalIds[pkg] = entry.originalId ?? entry.publishedAt
   }
 
   return {
@@ -53,5 +56,6 @@ export function loadWorldConfig(path: string): WorldConfig {
     chainId: manifest.chainId,
     sharedObjects,
     packageOverrides,
+    packageOriginalIds,
   }
 }
