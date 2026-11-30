@@ -61,7 +61,6 @@ const STASH_LOAD: vector<u8> = b"stash_load";
 const WITHDRAW_FUEL: vector<u8> = b"withdraw_fuel";
 const SIPHON: vector<u8> = b"siphon";
 const ADMIN_DEPOSIT_FUEL: vector<u8> = b"admin_deposit_fuel";
-const SHUT_DOWN: vector<u8> = b"shut_down";
 const FITTED: vector<u8> = b"operate_fitted";
 
 /// A stand-in consuming module (Inventory, Thruster, ...).
@@ -164,7 +163,7 @@ public fun setup_entity(
     );
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
-    seat_command_module(&mut entity, &acl, scenario.ctx());
+    install_layout(&mut entity, &acl, scenario.ctx());
     let mut req = entity.mint_access(OWNER, false, scenario.ctx());
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
@@ -186,9 +185,8 @@ public fun setup_entity(
     entity_id
 }
 
-/// Install a `Consumer` as the Command Module, off the grid, and a Layout with a
-/// Shell seated in it.
-public fun seat_command_module(entity: &mut Entity, acl: &AdminACL, ctx: &mut TxContext) {
+/// Install a `Consumer` module, off the grid, and a Layout listing it.
+public fun install_layout(entity: &mut Entity, acl: &AdminACL, ctx: &mut TxContext) {
     let mut req = entity.install(
         COMMAND_MODULE_ID,
         option::none(),
@@ -199,27 +197,7 @@ public fun seat_command_module(entity: &mut Entity, acl: &AdminACL, ctx: &mut Tx
     );
     admin_service::verify_admin(&mut req, acl, ctx);
     entity.complete_request(req);
-    layout::install_with_shell_for_testing(entity, acl, COMMAND_MODULE_ID, ctx);
-}
-
-/// ADMIN clears the Shell, leaving the Creation without one.
-public fun clear_shell(scenario: &mut ts::Scenario, entity_id: ID) {
-    ts::next_tx(scenario, ADMIN);
-    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
-    let acl = take_acl(scenario);
-    layout::clear_shell_for_testing(&mut entity, &acl, scenario.ctx());
-    ts::return_shared(acl);
-    ts::return_shared(entity);
-}
-
-/// ADMIN seats a Shell back in the Command Module.
-public fun seat_shell(scenario: &mut ts::Scenario, entity_id: ID) {
-    ts::next_tx(scenario, ADMIN);
-    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
-    let acl = take_acl(scenario);
-    layout::set_shell_for_testing(&mut entity, &acl, COMMAND_MODULE_ID, scenario.ctx());
-    ts::return_shared(acl);
-    ts::return_shared(entity);
+    layout::install_for_testing(entity, acl, COMMAND_MODULE_ID, ctx);
 }
 
 /// Install a `Consumer` under `module_id` with `spec`, connecting it to the grid.
@@ -746,28 +724,6 @@ public macro fun fitted(
 /// Name of the action `enable_fitted` exposes.
 public fun fitted_action_name(): vector<u8> { FITTED }
 
-/// ADMIN exposes the `shut_down` admin action on `entity_id`.
-public fun enable_shut_down(scenario: &mut ts::Scenario, entity_id: ID) {
-    ts::next_tx(scenario, ADMIN);
-    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
-    let acl = take_acl(scenario);
-    enable_admin(&mut entity, &acl, SHUT_DOWN, power_grid::shut_down_requirement(), scenario.ctx());
-    ts::return_shared(acl);
-    ts::return_shared(entity);
-}
-
-/// `sender` shuts `entity_id` down.
-public fun shut_down(scenario: &mut ts::Scenario, sender: address, entity_id: ID, clock: &Clock) {
-    ts::next_tx(scenario, sender);
-    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
-    let acl = take_acl(scenario);
-    let mut req = entity.interact(string::utf8(SHUT_DOWN), scenario.ctx());
-    power_grid::shut_down(&mut entity, &mut req, clock);
-    close_admin(&mut entity, req, &acl, scenario.ctx());
-    ts::return_shared(acl);
-    ts::return_shared(entity);
-}
-
 /// ADMIN exposes the `withdraw_fuel` admin action on `entity_id`.
 public fun enable_withdraw(scenario: &mut ts::Scenario, entity_id: ID) {
     ts::next_tx(scenario, ADMIN);
@@ -1214,27 +1170,6 @@ public fun setup_empty_grid(scenario: &mut ts::Scenario, game_id: u64, clock: &C
     let mut req = power_grid::install(&mut entity, clock, scenario.ctx());
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
-    let entity_id = entity.id();
-    entity.share();
-    ts::return_shared(acl);
-    ts::return_shared(registry);
-    entity_id
-}
-
-/// `setup_empty_grid` with a Command Module and a Shell aboard.
-public fun setup_empty_grid_with_shell(
-    scenario: &mut ts::Scenario,
-    game_id: u64,
-    clock: &Clock,
-): ID {
-    ts::next_tx(scenario, ADMIN);
-    let mut registry = take_registry(scenario);
-    let acl = take_acl(scenario);
-    let mut entity = claim(&mut registry, &acl, game_id, scenario.ctx());
-    let mut req = power_grid::install(&mut entity, clock, scenario.ctx());
-    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
-    entity.complete_request(req);
-    seat_command_module(&mut entity, &acl, scenario.ctx());
     let entity_id = entity.id();
     entity.share();
     ts::return_shared(acl);

@@ -146,8 +146,7 @@ public fun uninstall(
 }
 
 /// Move Generator `generator_id` from `from` to `to`, keeping its stats, so its
-/// output leaves `from`'s capacity and joins `to`'s. It stays online only if `to`
-/// has a Shell aboard.
+/// output leaves `from`'s capacity and joins `to`'s, keeping its online state.
 /// Admin-gated: returns `from`'s request, then `to`'s.
 public fun migrate(
     from: &mut Entity,
@@ -173,7 +172,7 @@ public fun migrate(
         clock,
         ctx,
     );
-    if (state.online() && power_grid::has_shell(to)) {
+    if (state.online()) {
         let entity_id = to.id();
         let grid = power_grid::grid_mut(to);
         grid.set_generator_online(generator_id, true);
@@ -184,7 +183,7 @@ public fun migrate(
 }
 
 /// Bring a Generator online or offline. Settles before capacity changes,
-/// because burn depends on which Generators run. Needs a Shell aboard.
+/// because burn depends on which Generators run.
 public fun set_generator(
     entity: &mut Entity,
     req: &mut Request,
@@ -192,7 +191,6 @@ public fun set_generator(
     online: bool,
     clock: &Clock,
 ) {
-    power_grid::assert_shell(entity);
     let entity_id = entity.id();
     let (_requirement, mut frame, grid) = power_grid::take_grid(
         entity,
