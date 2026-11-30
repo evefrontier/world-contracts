@@ -239,11 +239,9 @@ public struct RuleKey has copy, drop, store {
 - **The manifest cap is the author's key.** An officer keeps it in their wallet;
 handing the manifest over is a transfer; a DAO stores it inside its own object
 and decides who may edit.
-- **One list per manifest.** A tribe with roles makes one manifest per role.
-Manifests are never deleted, only emptied, so no Creation can point at a
+- **One list per manifest.** A tribe with roles makes one manifest per role.  
+Manifests are never deleted, only emptied, so no Creation can point at a  
 missing one.
-- **Characters only.** A bot or org key isn't a member; a builder covers it with
-its own rule that checks the sender.
 - **A list rule** is `[Member(manifest_id)]`. It can name any manifest the owner
 could attach (one they authored or are on), not only the main one.
 - **Ownership state** is `Policy.status`: Owned (default), Released or
@@ -267,12 +265,10 @@ instead of `owner_requirement()`.
 | `Refuel` | `deposit_fuel`, `deposit_fuel_item` | game client (sponsored) |
 | `GameCargoIn` / `GameCargoOut` | moving items between the game and the Creation | game client (sponsored) |
 | `Dock` | `entity::dock`, on the target's request | game server |
-| `UseModule` | modal module actions the game server runs (no chain call) | game server |
 
 ### How a check resolves
 
-A handler pushes `Access(P)` (or `ClientAccess(P)` for game-client actions).
-Then either the owner presents the owner cap (`verify_owner`), or
+A handler pushes `Access(P)` and either the owner presents the owner cap (`verify_owner`), or
 `access::resolve` replaces it with the rule:
 
 ```mermaid
@@ -399,10 +395,10 @@ contract).
 
 1. Should `set_rule` and `enable_action` reject core markers (e.g. `EditAccess`,
 
-   `Ownership`) so a rule can never act as the owner?
+   `Ownership`) so a rule can never act as the owner? Yes 
 2. Builder rules on refuel and game cargo: needs the game server to sponsor
 
-   builder calls safely (templates plus an allowlist).
+   builder calls safely (templates plus an allowlist). 
 3. Which in-game actions are shared and which are owner-only is game design's
 
    call. The chain only enforces sharing for actions that are on chain.
