@@ -27,7 +27,7 @@ Five ideas:
 | Idea                              | In plain words                                                                                                                                                                              |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Owner**                         | The builder at first, then whoever or who claimed it. On chain: whoever holds the Creation's owner cap. The owner can always do everything. A Creation always has an owner until someone claims it. |
-| **Manifest**                      | A shared object holding one list of characters (and bot or org wallets), e.g. a tribe's *members*. Its author creates it and keeps it up to date, e.g. a tribe officer. It is not part of a Creation: one manifest can be used by many Creations, and a tribe makes one per role (*members*, *haulers*). |
+| **Manifest**                      | A shared object holding one list of characters, e.g. a tribe's *members*. Its author creates it and keeps it up to date, e.g. a tribe officer. It is not part of a Creation: one manifest can be used by many Creations, and a tribe makes one per role (*members*, *haulers*). |
 | **Permission**                    | A name for a kind of action: switch the grid, run a module, refuel, move cargo, and so on. Actions ask for a permission instead of "the owner".                                             |
 | **Policy**                        | Settings on each Creation: which manifest it follows (its main manifest), optional rules per permission or per action, an **open** switch that lets anyone do what has no rule (never claim). |
 | **Rule**                          | What someone other than the owner must meet for a permission: by default "be on the main manifest"; it can also be another manifest, "anyone", or a builder's own check.        |
@@ -219,7 +219,6 @@ public struct Manifest has key {     // shared, usable by many Creations
     cap_id: ID,
     name: String,                    // e.g. "members", "haulers"
     characters: Table<ID, bool>,     // character entity ids
-    wallets: Table<address, ID>,     // bot / org key -> the character it acts for
 }
 public struct ManifestCap has key, store { id: UID, manifest_id: ID }   // holder = author
 
@@ -243,6 +242,8 @@ and decides who may edit.
 - **One list per manifest.** A tribe with roles makes one manifest per role.
 Manifests are never deleted, only emptied, so no Creation can point at a
 missing one.
+- **Characters only.** A bot or org key isn't a member; a builder covers it with
+its own rule that checks the sender.
 - **A list rule** is `[Member(manifest_id)]`. It can name any manifest the owner
 could attach (one they authored or are on), not only the main one.
 - **Ownership state** is `Policy.status`: Owned (default), Released or
@@ -343,7 +344,7 @@ main manifest. Only the owner and an Abandoned Creation come first.
 - There is always an owner: the cap holder. It changes only by hand-over (cap
 transfer, status kept) or a claim.
 - Claim (game server, one admin transaction): Released → a character on the main
-manifest (anyone with no manifest); Abandoned → any character; never a wallet;
+manifest (anyone with no manifest); Abandoned → any character;
 first claim wins. `mint_access` to the claimant + `settle_claim` (status back to
 Owned).
 
@@ -373,6 +374,7 @@ Creation keeps its owner and policy; stale caps are deleted with
 | One cap per action | Rejected | Only one holder per action, so many members can't share a right |
 | Tribe holds the owner cap, members borrow it by role | Left to builders | Every borrow writes one shared object, and the borrower gets every owner right |
 | Several named lists in one manifest | Later | One swap changes every list, but it needs list ids, a main-list pointer and rule clean-up on replace|
+| Wallet addresses as manifest entries | Later | Only bots acting from an outside app use them, and a builder rule covers that; addable as a dynamic field |
 | Author proves edits with their Character's cap | Rejected | Only the admin creates Entities, so a contract couldn't be an author |
 | A list stored on each Creation | Rejected | A tribe edits every Creation on each join or leave |
 | A contract replaces the owner cap | Later | Needs a game decision; a claim still resets it |
