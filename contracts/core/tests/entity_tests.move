@@ -441,8 +441,8 @@ fun admin_cannot_disable_owner_action_aborts() {
     abort
 }
 
-#[test]
-fun interact_prefers_admin_action() {
+#[test, expected_failure(abort_code = entity::EActionExists)]
+fun enable_action_with_admin_action_name_aborts() {
     let mut scenario = ts::begin(@0xA);
     setup(&mut scenario);
 
@@ -453,7 +453,6 @@ fun interact_prefers_admin_action() {
     let mut req = e.mint_access(@0xB, false, scenario.ctx());
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     e.complete_request(req);
-    // The admin action needs an admin. The owner's action, below, needs nothing.
     let mut req = e.enable_admin_action(
         string::utf8(b"give_unlimited_lux"),
         action::new(vector[admin_service::admin_requirement()]),
@@ -466,7 +465,36 @@ fun interact_prefers_admin_action() {
     ts::return_shared(acl);
     ts::return_shared(registry);
 
-    // The same name in the owner's map is allowed.
+    // The owner can't take a name an admin action already uses.
+    ts::next_tx(&mut scenario, @0xB);
+    let mut e = ts::take_shared_by_id<entity::Entity>(&scenario, e_id);
+    let req = e.enable_action(
+        string::utf8(b"give_unlimited_lux"),
+        action::new(vector[]),
+        scenario.ctx(),
+    );
+    e.complete_request(req);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = entity::EActionExists)]
+fun enable_admin_action_with_owner_action_name_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let mut registry = take_registry(&scenario);
+    let acl = take_acl(&scenario);
+    let mut e = claim(&mut registry, &acl, 1, scenario.ctx());
+    let mut req = e.mint_access(@0xB, false, scenario.ctx());
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    e.complete_request(req);
+    let e_id = e.id();
+    entity::share(e);
+    ts::return_shared(acl);
+    ts::return_shared(registry);
+
     ts::next_tx(&mut scenario, @0xB);
     let mut e = ts::take_shared_by_id<entity::Entity>(&scenario, e_id);
     let cap = ts::take_from_sender<AccessCap>(&scenario);
@@ -480,16 +508,17 @@ fun interact_prefers_admin_action() {
     ts::return_to_sender(&scenario, cap);
     ts::return_shared(e);
 
-    // The request carries the admin requirement, so the admin action was chosen.
+    // An admin action added later can't hide the owner's action either.
     ts::next_tx(&mut scenario, @0xA);
     let mut e = ts::take_shared_by_id<entity::Entity>(&scenario, e_id);
-    let acl = take_acl(&scenario);
-    let mut req = e.interact(string::utf8(b"give_unlimited_lux"), scenario.ctx());
-    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    let req = e.enable_admin_action(
+        string::utf8(b"give_unlimited_lux"),
+        action::new(vector[]),
+        scenario.ctx(),
+    );
     e.complete_request(req);
-    ts::return_shared(acl);
-    ts::return_shared(e);
-    scenario.end();
+
+    abort
 }
 
 #[test]
@@ -675,7 +704,7 @@ fun interact_unknown_action_aborts() {
 
 // === Action views ===
 
-/// Shared entity owned by @0xB: admin action `repair`; owner actions `deposit`, `withdraw`, `repair`.
+/// Shared entity owned by @0xB: admin action `repair`; owner actions `deposit`, `withdraw`, `refuel`.
 fun entity_with_actions(scenario: &mut ts::Scenario): ID {
     ts::next_tx(scenario, @0xA);
     let mut registry = take_registry(scenario);
@@ -702,7 +731,7 @@ fun entity_with_actions(scenario: &mut ts::Scenario): ID {
     let owner_actions = vector[
         string::utf8(b"deposit"),
         string::utf8(b"withdraw"),
-        string::utf8(b"repair"),
+        string::utf8(b"refuel"),
     ];
     owner_actions.do!(|name| {
         let requirements = if (name == string::utf8(b"withdraw")) {
@@ -731,13 +760,14 @@ fun action_names_list_each_map_in_insertion_order() {
         e.owner_action_names() == vector[
             string::utf8(b"deposit"),
             string::utf8(b"withdraw"),
-            string::utf8(b"repair"),
+            string::utf8(b"refuel"),
         ],
     );
     assert!(e.admin_action_names() == vector[string::utf8(b"repair")]);
     assert!(e.has_owner_action(string::utf8(b"deposit")));
     assert!(!e.has_admin_action(string::utf8(b"deposit")));
     assert!(e.has_admin_action(string::utf8(b"repair")));
+    assert!(!e.has_owner_action(string::utf8(b"repair")));
     assert!(!e.has_owner_action(string::utf8(b"steal")));
     ts::return_shared(e);
     scenario.end();
@@ -755,7 +785,7 @@ fun action_view_exposes_requirements() {
     assert!(withdraw.length() == 2);
     assert!(requirement::is<admin_service::Admin>(&withdraw[0]));
     assert!(requirement::is<access_cap::Owner>(&withdraw[1]));
-    assert!(e.owner_action(string::utf8(b"repair")).requirements().is_empty());
+    assert!(e.owner_action(string::utf8(b"refuel")).requirements().is_empty());
     let repair = e.admin_action(string::utf8(b"repair")).requirements();
     assert!(repair.length() == 1);
     assert!(requirement::is<admin_service::Admin>(&repair[0]));
@@ -775,7 +805,7 @@ fun action_names_drop_disabled_actions() {
     let mut req = e.disable_action(string::utf8(b"withdraw"), scenario.ctx());
     e.verify_owner(&mut req, &cap);
     e.complete_request(req);
-    assert!(e.owner_action_names() == vector[string::utf8(b"deposit"), string::utf8(b"repair")]);
+    assert!(e.owner_action_names() == vector[string::utf8(b"deposit"), string::utf8(b"refuel")]);
     assert!(!e.has_owner_action(string::utf8(b"withdraw")));
     ts::return_to_sender(&scenario, cap);
     ts::return_shared(e);

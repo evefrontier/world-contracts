@@ -46,7 +46,7 @@ const EComponentExists: vector<u8> = b"Component is already installed";
 #[error(code = 6)]
 const EComponentMissing: vector<u8> = b"Component is not installed";
 #[error(code = 7)]
-const EActionExists: vector<u8> = b"Action is already enabled";
+const EActionExists: vector<u8> = b"Action name is already used by an owner or admin action";
 #[error(code = 8)]
 const EEntityAlreadyExists: vector<u8> = b"Entity already exists for this key";
 #[error(code = 10)]
@@ -263,7 +263,8 @@ public fun uninstall<T: store>(
 
 /// Expose a programmable `action` under `name`. Owner-gated: the entity's owner
 /// (holder of its `AccessCap`) configures the action and its requirements.
-/// Admins can also expose actions via `enable_admin_action`.
+/// Admins can also expose actions via `enable_admin_action`. Owner and admin
+/// actions share one name space: aborts if an admin action already uses `name`.
 public fun enable_action(
     entity: &mut Entity,
     name: String,
@@ -277,9 +278,8 @@ public fun enable_action(
     )
 }
 
-/// Expose `action` under `name` in the admin map. Admin-gated. `interact` looks in
-/// this map before the owner's, so an admin action shadows an owner action with the
-/// same name.
+/// Expose `action` under `name` in the admin map. Admin-gated. Owner and admin
+/// actions share one name space: aborts if an owner action already uses `name`.
 public fun enable_admin_action(
     entity: &mut Entity,
     name: String,
@@ -314,15 +314,13 @@ public fun disable_admin_action(entity: &mut Entity, name: String, _ctx: &mut Tx
     )
 }
 
-/// Interact with a registered action, producing the `Request` to satisfy. Admin
-/// actions are checked first, then the owner's.
+/// Interact with a registered action, producing the `Request` to satisfy. A name is
+/// in at most one of the admin and owner maps (`add_action` enforces it).
 public fun interact(entity: &mut Entity, action: String, _ctx: &mut TxContext): Request {
     assert!(entity.version == VERSION, EWrongVersion);
 
     let admin_actions: &VecMap<String, Action> = df::borrow(&entity.id, AdminActionsKey());
     let owner_actions: &VecMap<String, Action> = df::borrow(&entity.id, OwnerActionsKey());
-    // An admin action shadows an owner action with the same name. An owner should
-    // give its actions names that no admin action uses, or they are unreachable.
     let actions = if (admin_actions.contains(&action)) admin_actions else owner_actions;
     assert!(actions.contains(&action), EUnknownAction);
     let request = actions.get(&action).to_request(option::some(entity.id.to_inner()), vector[]);
@@ -566,10 +564,12 @@ fun action_in<K: copy + drop + store>(entity: &Entity, key: K, name: String): &A
     action
 }
 
+/// Insert `action` under `name` in the map at `key`. Aborts if either map already
+/// has `name`, so an action can't hide, or be hidden by, one in the other map.
 fun add_action<K: copy + drop + store>(entity: &mut Entity, key: K, name: String, action: Action) {
     assert!(entity.version == VERSION, EWrongVersion);
+    assert!(!entity.has_owner_action(name) && !entity.has_admin_action(name), EActionExists);
     let actions: &mut VecMap<String, Action> = df::borrow_mut(&mut entity.id, key);
-    assert!(!actions.contains(&name), EActionExists);
     actions.insert(name, action);
     entity.lock();
 }
