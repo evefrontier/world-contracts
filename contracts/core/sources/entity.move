@@ -187,10 +187,8 @@ public fun verify_owner(entity: &Entity, request: &mut Request, cap: &AccessCap)
 
 /// Check the caller's current cap. `entity` may differ from the request target.
 public fun verify_caller(entity: &Entity, request: &mut Request, cap: &AccessCap) {
-    assert!(entity.version == VERSION, EWrongVersion);
-    assert!(object::id(entity) == cap.entity(), ECapEntityMismatch);
+    entity.assert_current_cap(cap);
     access_cap::verify_caller(request, cap);
-    assert!(entity.access_cap_id == option::some(object::id(cap)), EStaleAccessCap);
 }
 
 /// Borrow an `AccessCap` parked on this entity (object-owned). `entity_cap` must
@@ -547,6 +545,16 @@ public fun owner_action(entity: &Entity, name: String): &Action {
 /// The admin action `name`; aborts if absent.
 public fun admin_action(entity: &Entity, name: String): &Action {
     action_in(entity, AdminActionsKey(), name)
+}
+
+// === Package Functions ===
+
+/// Abort unless `cap` is this entity's current cap.
+public(package) fun assert_current_cap(entity: &Entity, cap: &AccessCap) {
+    assert!(entity.version == VERSION, EWrongVersion);
+    access_cap::assert_version(cap);
+    assert!(object::id(entity) == cap.entity(), ECapEntityMismatch);
+    assert!(entity.access_cap_id == option::some(object::id(cap)), EStaleAccessCap);
 }
 
 // === Private Functions ===

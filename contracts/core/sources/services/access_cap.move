@@ -132,6 +132,11 @@ public fun is_transferable(cap: &AccessCap): bool {
 
 // === Package Functions ===
 
+/// Abort unless `cap` was minted by this package version.
+public(package) fun assert_version(cap: &AccessCap) {
+    assert!(cap.version == VERSION, EWrongVersion);
+}
+
 /// Pop the caller requirement. `entity::verify_caller` checks the cap is current.
 public(package) fun verify_caller(request: &mut Request, cap: &AccessCap) {
     assert!(cap.version == VERSION, EWrongVersion);
