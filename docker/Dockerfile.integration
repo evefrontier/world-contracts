@@ -1,6 +1,6 @@
 # Localnet + Node + pnpm for CI integration tests. Run with -v $(pwd):/app.
 # Pin versions for reproducible CI. Override with build-args if needed.
-FROM docker.io/library/ubuntu:24.04
+FROM docker.io/library/ubuntu:26.04
 
 ARG PNPM_VERSION=12.10.1
 ARG SUI_VERSION=testnet-v1.78.0
