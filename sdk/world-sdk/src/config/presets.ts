@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  ADMIN_ACL,
+  OBJECT_REGISTRY,
+  parseSharedObjectRef,
+} from './shared-objects.js'
 import type { Env, SharedObjectRef, WorldConfig } from './types.js'
 
 interface WorldManifest {
@@ -29,7 +34,19 @@ export function getWorldConfig(env: Env): WorldConfig {
   } catch {
     throw new Error(`env "${env}" is not deployed yet (no preset config)`)
   }
-  const manifest = JSON.parse(raw) as WorldManifest
+  // A manifest can exist before the env is deployed (e.g. only MVR AppCaps).
+  const manifest = JSON.parse(raw) as Partial<WorldManifest>
+  if (!manifest.chainId || !manifest.sharedObjects) {
+    throw new Error(
+      `env "${env}" is not deployed yet (preset config has no chainId or sharedObjects)`,
+    )
+  }
+  for (const key of [OBJECT_REGISTRY, ADMIN_ACL]) {
+    parseSharedObjectRef(
+      manifest.sharedObjects[key],
+      `env "${env}" preset sharedObjects.${key}`,
+    )
+  }
   return {
     env,
     chainId: manifest.chainId,
