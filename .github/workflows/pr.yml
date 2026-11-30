@@ -11,6 +11,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect docs-only changes
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - name: List changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          # The PR-files API lists at most 3000 files; past that, some could be
+          # code, so run integration.
+          if (( CHANGED_FILES >= 3000 )); then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "docs_only=false (changed_files=$CHANGED_FILES exceeds API limit)"
+            exit 0
+          fi
+          files="$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')"
+          code="$(grep -vE '(\.md$|^docs/|^LICENSE$|(^|/)env\.example$)' <<<"$files" || true)"
+          if [[ -n "$files" && -z "$code" ]]; then docs_only=true; else docs_only=false; fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "docs_only=$docs_only"
+
   sdk:
     name: SDK (format, typecheck, test)
     runs-on: ubuntu-latest
@@ -62,9 +91,17 @@ jobs:
     # Heavy job (builds image + spins localnet) — only run once the cheaper
     # unit/build checks pass. v1 integration is simulation-only, so it is safe
     # to gate merges on it pre-merge. Skipped while the PR is a draft so commits
-    # can iterate freely; mark the PR ready for review to run it.
-    if: github.event.pull_request.draft == false
-    needs: [sdk, contracts]
+    # can iterate freely; mark the PR ready for review to run it. Also skipped
+    # when only docs changed (*.md, docs/, LICENSE, env.example). A skipped job
+    # satisfies the required check. If `changes` fails, docs_only is empty and
+    # this still runs.
+    if: >-
+      !cancelled()
+      && github.event.pull_request.draft == false
+      && needs.sdk.result == 'success'
+      && needs.contracts.result == 'success'
+      && needs.changes.outputs.docs_only != 'true'
+    needs: [changes, sdk, contracts]
     permissions:
       contents: read
       packages: read
