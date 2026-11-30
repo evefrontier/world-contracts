@@ -6,7 +6,7 @@
 module core::policy;
 
 use core::requirement::Requirement;
-use std::{ascii, string::String};
+use std::{ascii, string::String, type_name};
 use sui::vec_map::{Self, VecMap};
 
 // === Errors ===
@@ -109,6 +109,15 @@ public(package) fun new(): Policy {
         manifest: option::none(),
         rules: vec_map::empty(),
     }
+}
+
+/// True for requirement types defined in `core::access`, which no rule or
+/// owner-enabled action may hold.
+public(package) fun is_access_requirement(requirement: &Requirement): bool {
+    let requirement_type = requirement.type_name();
+    let core_type = type_name::with_original_ids<Policy>();
+    requirement_type.address_string() == core_type.address_string()
+        && requirement_type.module_string() == ascii::string(b"access")
 }
 
 public(package) fun assert_version(policy: &Policy) {

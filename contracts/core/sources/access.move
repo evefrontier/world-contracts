@@ -1,19 +1,20 @@
 /// Named permissions checked against an entity's `Policy`.
 ///
 /// A handler pushes `requirement<P>()`. The owner meets it with `verify_owner`;
-/// anyone else calls `resolve`, which swaps it for the policy's rule. See ADR 0007.
+/// anyone else calls `resolve`, which swaps it for the policy's rule. Only the
+/// owner edits the policy. See ADR 0007.
 module core::access;
 
 use core::{
-    access_cap::AccessCap,
+    access_cap::{Self, AccessCap},
     entity::Entity,
-    manifest,
-    policy,
+    manifest::{Self, Manifest, ManifestCap},
+    policy::{Self, RuleKey},
     request::{Frame, Request},
     requirement::{Self, Requirement}
 };
-use std::{ascii, internal, type_name::{Self, TypeName}};
-use sui::bcs;
+use std::{ascii, internal, string::String, type_name::{Self, TypeName}};
+use sui::{bcs, event};
 
 // === Errors ===
 
@@ -21,11 +22,42 @@ use sui::bcs;
 const EWrongEntity: vector<u8> = b"Request targets a different entity";
 #[error(code = 1)]
 const EOwnerOnly: vector<u8> = b"No rule, open switch or manifest lets a non-owner do this";
+#[error(code = 2)]
+const ENotAuthor: vector<u8> = b"ManifestCap does not edit this manifest";
+#[error(code = 3)]
+const ENotListed: vector<u8> = b"Character is not on this manifest";
+#[error(code = 4)]
+const EReservedRequirement: vector<u8> = b"A rule cannot hold access or manifest requirements";
+#[error(code = 5)]
+const ENoRule: vector<u8> = b"No rule is set for this permission and action";
 
 // === Structs ===
 
 /// Requirement marker: the caller holds permission `TypeName` on the target entity.
 public struct Access(TypeName) has drop;
+
+// === Events ===
+
+public struct OpenChanged has copy, drop {
+    entity_id: ID,
+    open: bool,
+}
+
+public struct ManifestAttached has copy, drop {
+    entity_id: ID,
+    manifest_id: ID,
+}
+
+public struct ManifestDetached has copy, drop {
+    entity_id: ID,
+}
+
+public struct RuleChanged has copy, drop {
+    entity_id: ID,
+    key: RuleKey,
+    /// False when the rule was cleared.
+    set: bool,
+}
 
 // === Public Functions ===
 
@@ -68,6 +100,92 @@ public fun resolve(entity: &Entity, request: &mut Request) {
     request.enqueue(frame);
 }
 
+/// Turn the open switch on or off. Owner only.
+public fun set_open(entity: &mut Entity, open: bool, _ctx: &mut TxContext): Request {
+    entity.policy_mut().set_open(open);
+    event::emit(OpenChanged { entity_id: entity.id(), open });
+    owner_request(entity)
+}
+
+/// Follow `manifest` as the main manifest, proven by its author cap. Owner only.
+public fun attach_manifest(
+    entity: &mut Entity,
+    manifest: &Manifest,
+    manifest_cap: &ManifestCap,
+    _ctx: &mut TxContext,
+): Request {
+    assert_author(manifest, manifest_cap);
+    attach(entity, object::id(manifest))
+}
+
+/// Follow `manifest` as the main manifest, proven by a listed character. Owner only.
+public fun attach_listed_manifest(
+    entity: &mut Entity,
+    manifest: &Manifest,
+    character: &Entity,
+    character_cap: &AccessCap,
+    _ctx: &mut TxContext,
+): Request {
+    assert_listed(manifest, character, character_cap);
+    attach(entity, object::id(manifest))
+}
+
+/// Stop following the main manifest; rules are kept. Owner only.
+public fun detach_manifest(entity: &mut Entity, _ctx: &mut TxContext): Request {
+    entity.policy_mut().set_manifest(option::none());
+    event::emit(ManifestDetached { entity_id: entity.id() });
+    owner_request(entity)
+}
+
+/// Set the rule for permission `P`, or for `P` on one named action. Owner only.
+public fun set_rule<P>(
+    entity: &mut Entity,
+    action: Option<String>,
+    rule: vector<Requirement>,
+    _ctx: &mut TxContext,
+): Request {
+    let reserved = rule.any!(|r| policy::is_access_requirement(r) || r.is<manifest::Member>());
+    assert!(!reserved, EReservedRequirement);
+    put_rule<P>(entity, action, rule)
+}
+
+/// Point permission `P` (or one action) at `manifest`, proven by its author cap. Owner only.
+public fun set_list_rule<P>(
+    entity: &mut Entity,
+    action: Option<String>,
+    manifest: &Manifest,
+    manifest_cap: &ManifestCap,
+    _ctx: &mut TxContext,
+): Request {
+    assert_author(manifest, manifest_cap);
+    put_rule<P>(entity, action, vector[manifest::member_requirement(object::id(manifest))])
+}
+
+/// Point permission `P` (or one action) at `manifest`, proven by a listed character. Owner only.
+public fun set_listed_rule<P>(
+    entity: &mut Entity,
+    action: Option<String>,
+    manifest: &Manifest,
+    character: &Entity,
+    character_cap: &AccessCap,
+    _ctx: &mut TxContext,
+): Request {
+    assert_listed(manifest, character, character_cap);
+    put_rule<P>(entity, action, vector[manifest::member_requirement(object::id(manifest))])
+}
+
+/// Remove the rule for permission `P` (or one action). Owner only.
+public fun clear_rule<P>(
+    entity: &mut Entity,
+    action: Option<String>,
+    _ctx: &mut TxContext,
+): Request {
+    let key = policy::rule_key(permission_name<P>(), action);
+    assert!(entity.policy_mut().remove_rule(key), ENoRule);
+    event::emit(RuleChanged { entity_id: entity.id(), key, set: false });
+    owner_request(entity)
+}
+
 // === View Functions ===
 
 /// Permission name `P` is recorded under in rules.
@@ -81,6 +199,32 @@ public fun permission_of(requirement: &Requirement): ascii::String {
 }
 
 // === Private Functions ===
+
+fun owner_request(entity: &mut Entity): Request {
+    entity.locked_request(vector[access_cap::owner_requirement()])
+}
+
+fun attach(entity: &mut Entity, manifest_id: ID): Request {
+    entity.policy_mut().set_manifest(option::some(manifest_id));
+    event::emit(ManifestAttached { entity_id: entity.id(), manifest_id });
+    owner_request(entity)
+}
+
+fun put_rule<P>(entity: &mut Entity, action: Option<String>, rule: vector<Requirement>): Request {
+    let key = policy::rule_key(permission_name<P>(), action);
+    entity.policy_mut().set_rule(key, rule);
+    event::emit(RuleChanged { entity_id: entity.id(), key, set: true });
+    owner_request(entity)
+}
+
+fun assert_author(manifest: &Manifest, manifest_cap: &ManifestCap) {
+    assert!(manifest.is_author(manifest_cap), ENotAuthor);
+}
+
+fun assert_listed(manifest: &Manifest, character: &Entity, character_cap: &AccessCap) {
+    character.assert_current_cap(character_cap);
+    assert!(manifest.contains(character.id()), ENotListed);
+}
 
 fun take(entity: &Entity, request: &mut Request): (Requirement, Frame) {
     assert!(request.entity_id() == option::some(entity.id()), EWrongEntity);

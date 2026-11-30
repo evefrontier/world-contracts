@@ -65,6 +65,8 @@ const ENotDocked: vector<u8> = b"Entity has no docked entities";
 const EWrongSource: vector<u8> = b"Source is neither this entity nor docked with it";
 #[error(code = 16)]
 const ESelfDock: vector<u8> = b"Entity cannot be docked to itself";
+#[error(code = 17)]
+const EReservedRequirement: vector<u8> = b"Owner actions cannot hold access requirements";
 
 // === Constants ===
 
@@ -274,6 +276,8 @@ public fun enable_action(
     action: Action,
     _ctx: &mut TxContext,
 ): Request {
+    let reserved = action.requirements().any!(|r| policy::is_access_requirement(r));
+    assert!(!reserved, EReservedRequirement);
     add_action(entity, OwnerActionsKey(), name, action);
     request::new(
         option::some(entity.id.to_inner()),
