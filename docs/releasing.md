@@ -12,8 +12,7 @@
    - every review thread resolved.
 3. Squash-merge. `main` requires linear history, so merge commits are not allowed.
 
-There is no `dev` branch to keep in sync. Environments are chosen by **tag** and **deploy input**,
-not by branch.
+Environments are chosen by **tag** and **deploy input**, not by branch.
 
 ## Releasing an image
 
@@ -52,8 +51,8 @@ Each GitHub environment holds its own keys and rules:
 
 | Environment | Approval | Can run from |
 |---|---|---|
-| `dev` | none | `main` (and `dev` while it exists) |
-| `test` | none | `main` (and `dev` while it exists) |
+| `dev` | none | `main` |
+| `test` | none | `main` |
 | `uat` | `smart-contract-services` | `main` |
 | `live` | `smart-contract-services`, not the person who started it | `main` |
 | `suins` | `smart-contract-services`, not the person who started it | `main` |
@@ -80,5 +79,6 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 
 ## History
 
-Until the v1 release (#316) work landed on `dev` and was merged to `main` in batches. The v0
-`world::` model's final state on `main` is tagged `v0`.
+Until the v1 release (#316) work landed on a `dev` branch and was merged to `main` in batches.
+`dev` is frozen; its last commit is tagged `dev-final`. The v0 `world::` model's final state on
+`main` is tagged `v0`.
