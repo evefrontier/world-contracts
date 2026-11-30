@@ -122,6 +122,7 @@ mints/consumes an entity `Request`. Other modules use `new_for<T>` / `complete_f
 ```move
 public struct Request {
     entity_id: Option<ID>,
+    action: Option<String>,   // set by `entity::interact`
     authorized_id: Option<ID>,
     issuer: Option<TypeName>, // set by `new_for<T>`; `none` for entity requests
     requires: vector<Requirement>,

@@ -325,7 +325,8 @@ public fun interact(entity: &mut Entity, action: String, _ctx: &mut TxContext): 
     // give its actions names that no admin action uses, or they are unreachable.
     let actions = if (admin_actions.contains(&action)) admin_actions else owner_actions;
     assert!(actions.contains(&action), EUnknownAction);
-    let request = actions.get(&action).to_request(option::some(entity.id.to_inner()), vector[]);
+    let entity_id = option::some(entity.id.to_inner());
+    let request = actions.get(&action).to_request(entity_id, copy action, vector[]);
 
     entity.lock();
     request

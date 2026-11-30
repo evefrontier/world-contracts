@@ -10,7 +10,7 @@
 module core::request;
 
 use core::requirement::Requirement;
-use std::{internal::Permit, type_name::{Self, TypeName}};
+use std::{internal::Permit, string::String, type_name::{Self, TypeName}};
 
 // === Errors ===
 
@@ -30,6 +30,8 @@ const EWrongIssuer: vector<u8> = b"Request was issued by a different module";
 public struct Request {
     /// Entity this request targets, if any.
     entity_id: Option<ID>,
+    /// Name of the action `entity::interact` started, if any.
+    action: Option<String>,
     /// Entity id the presented `AccessCap` authorises, resolved by an access
     /// handler mid-request, if any. Transient: it lives only for this request
     /// and is dropped on `complete`.
@@ -53,6 +55,7 @@ public fun new_for<T>(_: Permit<T>, mut requires: vector<Requirement>): Request 
     requires.reverse();
     Request {
         entity_id: option::none(),
+        action: option::none(),
         authorized_id: option::none(),
         issuer: option::some(type_name::with_original_ids<T>()),
         requires,
@@ -105,6 +108,11 @@ public fun entity_id(r: &Request): Option<ID> {
     r.entity_id
 }
 
+/// Name of the action this request came from, if `entity::interact` started it.
+public fun action(r: &Request): Option<String> {
+    r.action
+}
+
 /// Entity id the presented cap authorises, recorded by an access handler, if one ran.
 public fun authorized_id(r: &Request): Option<ID> {
     r.authorized_id
@@ -130,7 +138,16 @@ public fun next(r: &Request): &Requirement {
 // === Package Functions ===
 
 public(package) fun new(entity_id: Option<ID>, requires: vector<Requirement>): Request {
-    Request { entity_id, authorized_id: option::none(), issuer: option::none(), requires }
+    new_internal(entity_id, option::none(), requires)
+}
+
+/// Start an entity request for the named action.
+public(package) fun new_for_action(
+    entity_id: Option<ID>,
+    action: String,
+    requires: vector<Requirement>,
+): Request {
+    new_internal(entity_id, option::some(action), requires)
 }
 
 /// Record the entity id the presented cap authorises, resolved by an access
@@ -147,11 +164,30 @@ public(package) fun complete(request: Request) {
     assert!(requires.length() == 0, ERequestNotComplete);
 }
 
+// === Private Functions ===
+
+fun new_internal(
+    entity_id: Option<ID>,
+    action: Option<String>,
+    requires: vector<Requirement>,
+): Request {
+    Request { entity_id, action, authorized_id: option::none(), issuer: option::none(), requires }
+}
+
 // === Test Functions ===
 
 #[test_only]
 public fun new_for_testing(entity_id: Option<ID>, requires: vector<Requirement>): Request {
-    Request { entity_id, authorized_id: option::none(), issuer: option::none(), requires }
+    new_internal(entity_id, option::none(), requires)
+}
+
+#[test_only]
+public fun new_for_action_testing(
+    entity_id: Option<ID>,
+    action: String,
+    requires: vector<Requirement>,
+): Request {
+    new_internal(entity_id, option::some(action), requires)
 }
 
 #[test_only]

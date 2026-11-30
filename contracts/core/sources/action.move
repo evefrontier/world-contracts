@@ -5,6 +5,7 @@
 module core::action;
 
 use core::{request::{Self, Request}, requirement::Requirement};
+use std::string::String;
 
 // === Constants ===
 
@@ -39,16 +40,17 @@ public fun version(action: &Action): u64 {
 
 // === Package Functions ===
 
-/// Build a `Request` from this action. `pre_requirements` are pushed after the
+/// Build a `Request` for the action named `name`. `pre_requirements` are pushed after the
 /// action's own (reversed) requirements, so they `pop_back` first and therefore
 /// resolve before the action's declared requirements (e.g. a proximity check the
 /// entity injects ahead of the action).
 public(package) fun to_request(
     action: &Action,
     entity_id: Option<ID>,
+    name: String,
     pre_requirements: vector<Requirement>,
 ): Request {
     let mut requirements = action.requirements.map_ref!(|r| r.clone());
     pre_requirements.do!(|r| requirements.push_back(r));
-    request::new(entity_id, requirements)
+    request::new_for_action(entity_id, name, requirements)
 }
