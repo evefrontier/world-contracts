@@ -5,7 +5,7 @@
 /// since both take its `Permit<Module>`.
 module power::grid_load;
 
-use core::{access_cap, entity::Entity, request::Request, requirement::Requirement};
+use core::{access, entity::Entity, request::Request, requirement::Requirement};
 use power::power_grid::{Self, DrawKind, ModulePowerSpec, PowerGrid};
 use std::internal::Permit;
 use sui::{bcs, clock::Clock, event};
@@ -31,6 +31,11 @@ const EModuleStillInstalled: vector<u8> =
     b"Module component must be uninstalled before disconnecting";
 #[error(code = 8)]
 const EWrongTenant: vector<u8> = b"Modules can only move between entities of the same tenant";
+
+// === Structs ===
+
+/// Permission to set a module's desired state or priority (ADR 0007).
+public struct OperateModule() has drop;
 
 // === Events ===
 
@@ -163,7 +168,7 @@ public fun set_priority(
     grid.set_module_priority(module_id, priority);
     grid.regrant(entity_id);
     event::emit(PriorityChanged { entity_id, module_id, priority });
-    frame.require(access_cap::owner_requirement());
+    frame.require(access::requirement<OperateModule>());
     req.enqueue(frame);
 }
 
@@ -189,7 +194,7 @@ public fun set_desired_state(
     grid.set_module_desired_online(module_id, online);
     grid.regrant(entity_id);
     event::emit(DesiredStateChanged { entity_id, module_id, online });
-    frame.require(access_cap::owner_requirement());
+    frame.require(access::requirement<OperateModule>());
     req.enqueue(frame);
 }
 

@@ -3,6 +3,7 @@
 module power::grid_scenario;
 
 use core::{
+    access,
     access_cap::{Self, AccessCap},
     action,
     admin_service::{Self, AdminACL},
@@ -331,7 +332,7 @@ public macro fun as_owner(
     let cap = ts::take_from_sender<AccessCap>(scenario);
     let mut req = entity.interact(string::utf8($name), scenario.ctx());
     $handler(&mut entity, &mut req);
-    entity.verify_owner(&mut req, &cap);
+    access::verify_owner(&entity, &mut req, &cap);
     entity.complete_request(req);
     ts::return_to_sender(scenario, cap);
     ts::return_shared(entity);
@@ -735,7 +736,7 @@ public macro fun fitted(
     let cap = ts::take_from_sender<AccessCap>(scenario);
     let mut req = entity.interact(string::utf8(fitted_action_name()), scenario.ctx());
     $op(&mut entity, &mut req);
-    entity.verify_owner(&mut req, &cap);
+    access::verify_owner(&entity, &mut req, &cap);
     power_grid::assert_fits(&mut entity, &mut req);
     entity.complete_request(req);
     ts::return_to_sender(scenario, cap);

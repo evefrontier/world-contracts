@@ -13,7 +13,7 @@
 module power::power_grid;
 
 use core::{
-    access_cap,
+    access,
     admin_service,
     component::{Self, Component},
     entity::Entity,
@@ -76,6 +76,9 @@ const MAX_GENERATORS: u64 = 100;
 const MAX_FUEL_BAYS: u64 = 100;
 
 // === Structs ===
+
+/// Permission to switch the grid on or off (ADR 0007).
+public struct SwitchGrid() has drop;
 
 /// Fuel bays, capacity, connected modules and installed generators.
 public struct PowerGrid has store {
@@ -416,7 +419,7 @@ public fun set_power_grid(entity: &mut Entity, req: &mut Request, on: bool, cloc
     grid.on_at_last_settled = on;
     event::emit(PowerToggled { entity_id, on });
     grid.regrant(entity_id);
-    frame.require(access_cap::owner_requirement());
+    frame.require(access::requirement<SwitchGrid>());
     req.enqueue(frame);
 }
 

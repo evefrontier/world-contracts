@@ -6,7 +6,14 @@
 /// write the bay.
 module power::grid_fuel;
 
-use core::{access_cap, admin_service, entity::Entity, request::Request, requirement::Requirement};
+use core::{
+    access,
+    access_cap,
+    admin_service,
+    entity::Entity,
+    request::Request,
+    requirement::Requirement
+};
 use power::{fuel_bay, fuel_properties, power_grid::{Self, Fuel, PowerGrid}};
 use std::string::String;
 use sui::{bcs, clock::Clock, event};
@@ -61,6 +68,9 @@ const EFuelBayOffline: vector<u8> = b"Fuel bay is offline";
 const EFuelBayTooHeavy: vector<u8> = b"Fuel mass would exceed the cap on one fuel bay";
 
 // === Structs ===
+
+/// Permission to switch a fuel bay on or off (ADR 0007).
+public struct OperateFuelBay() has drop;
 
 /// A fuel bay's exact fuel taken out of a grid by `take_stash`. It has no
 /// abilities, so the same transaction must refit it with `install_with_fuel`,
@@ -396,7 +406,7 @@ public fun set_fuel_bay(
     grid.set_bay_online(fuel_bay_id, online);
     event::emit(FuelBayToggled { entity_id, fuel_bay_id, online });
     grid.regrant(entity_id);
-    frame.require(access_cap::owner_requirement());
+    frame.require(access::requirement<OperateFuelBay>());
     req.enqueue(frame);
 }
 
