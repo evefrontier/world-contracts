@@ -17,7 +17,9 @@ use core::{
     component::{Self, Component},
     entity_key::{Self, EntityKey},
     object_registry::ObjectRegistry,
-    request::{Self, Request}
+    policy::{Self, Policy},
+    request::{Self, Request},
+    requirement::Requirement
 };
 use std::{internal::Permit, string::String};
 use sui::{
@@ -82,6 +84,9 @@ public struct AdminActionsKey() has copy, drop, store;
 /// Entities docked with this one, managed with `dock` and `undock`.
 public struct DockedEntitiesKey() has copy, drop, store;
 
+/// Dynamic-field key for the entity's access `Policy` (ADR 0007).
+public struct PolicyKey() has copy, drop, store;
+
 public struct Entity has key {
     id: UID,
     version: u64,
@@ -131,6 +136,7 @@ public fun new(registry: &mut ObjectRegistry, id: u64, tenant: String): (Entity,
     df::add(&mut entity.id, OwnerActionsKey(), vec_map::empty<String, Action>());
     df::add(&mut entity.id, AdminActionsKey(), vec_map::empty<String, Action>());
     df::add(&mut entity.id, DockedEntitiesKey(), vec_set::empty<ID>());
+    df::add(&mut entity.id, PolicyKey(), policy::new());
 
     event::emit(EntityCreated { entity_id: entity.id.to_inner(), key });
     entity.lock();
@@ -498,6 +504,11 @@ public fun access_cap_id(entity: &Entity): Option<ID> {
     entity.access_cap_id
 }
 
+/// The entity's access policy.
+public fun policy(entity: &Entity): &Policy {
+    df::borrow(&entity.id, PolicyKey())
+}
+
 public fun component_ids(entity: &Entity): vector<u64> {
     *entity.component_ids.keys()
 }
@@ -548,6 +559,19 @@ public fun admin_action(entity: &Entity, name: String): &Action {
 }
 
 // === Package Functions ===
+
+/// Mutable access to the entity's policy, for `core::access` edits.
+public(package) fun policy_mut(entity: &mut Entity): &mut Policy {
+    assert!(entity.version == VERSION, EWrongVersion);
+    df::borrow_mut(&mut entity.id, PolicyKey())
+}
+
+/// Lock the entity and start a request against it.
+public(package) fun locked_request(entity: &mut Entity, requires: vector<Requirement>): Request {
+    assert!(entity.version == VERSION, EWrongVersion);
+    entity.lock();
+    request::new(option::some(entity.id.to_inner()), requires)
+}
 
 /// Abort unless `cap` is this entity's current cap.
 public(package) fun assert_current_cap(entity: &Entity, cap: &AccessCap) {
