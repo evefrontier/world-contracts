@@ -12,7 +12,7 @@ use power::{
         setup_entity,
         starting_fuel,
         temp_action,
-        owner
+        owner,
     },
     power_grid
 };

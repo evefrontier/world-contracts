@@ -28,7 +28,7 @@ use power::{
         impulse,
         burden,
         admin,
-        owner
+        owner,
     },
     power_grid
 };

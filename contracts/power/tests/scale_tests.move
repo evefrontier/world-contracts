@@ -24,7 +24,7 @@ use power::{
         set_generator,
         setup_entity,
         thermal,
-        volatility_limit
+        volatility_limit,
     },
     power_grid
 };

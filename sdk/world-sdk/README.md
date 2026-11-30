@@ -8,7 +8,7 @@ A thin, builder-style TypeScript SDK for the EVE Frontier `world-contracts`
 npm install @evefrontier/world-sdk @mysten/sui
 ```
 
-`@mysten/sui` (v2) is a peer dependency.
+`@mysten/sui` (v3) is a peer dependency.
 
 ## Usage
 
