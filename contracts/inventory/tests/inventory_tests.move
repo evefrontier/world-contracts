@@ -322,6 +322,7 @@ fun bridge_in_record(
     admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
     let clock = clock::create_for_testing(scenario.ctx());
     grid_load::assert_online(&mut e, &mut req, &clock);
+    access::verify_owner(&e, &mut req, &cap);
     clock.destroy_for_testing();
     e.complete_request(req);
     ts::return_to_sender(scenario, cap);
@@ -348,6 +349,7 @@ fun bridge_out(
     admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
     let clock = clock::create_for_testing(scenario.ctx());
     grid_load::assert_online(&mut e, &mut req, &clock);
+    access::verify_owner(&e, &mut req, &cap);
     clock.destroy_for_testing();
     e.complete_request(req);
     ts::return_to_sender(scenario, cap);
@@ -541,7 +543,7 @@ fun power_inventory(scenario: &mut ts::Scenario, entity_id: ID, owner: address) 
         &clock,
     );
     ts::return_immutable(fuel);
-    entity.verify_owner(&mut req, &cap);
+    access::verify_owner(&entity, &mut req, &cap);
     admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     clock.destroy_for_testing();
@@ -2183,7 +2185,7 @@ fun burn_fuel(
 
     let mut req = e.interact(string::utf8(b"deposit_fuel"), scenario.ctx());
     inventory::deposit_fuel_item(&mut e, &mut req, item, named, FUEL_BAY_ID, &clock);
-    if (owner_signs) e.verify_owner(&mut req, &cap);
+    if (owner_signs) access::verify_owner(&e, &mut req, &cap);
     admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
     e.complete_request(req);
 

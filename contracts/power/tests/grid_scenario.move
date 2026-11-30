@@ -1041,7 +1041,7 @@ fun deposit_variant(
     let fuel = ts::take_immutable_by_id<Variant>(scenario, variant_id);
     let mut req = entity.interact(string::utf8(name), scenario.ctx());
     grid_fuel::deposit_fuel(&mut entity, &mut req, fuel_bay_id, &fuel, amount * KG, clock);
-    entity.verify_owner(&mut req, &cap);
+    access::verify_owner(&entity, &mut req, &cap);
     admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     ts::return_immutable(fuel);

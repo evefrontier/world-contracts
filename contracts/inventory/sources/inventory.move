@@ -71,6 +71,12 @@ public struct CargoIn() has drop;
 /// Permission to move items out of a Creation to another (ADR 0007).
 public struct CargoOut() has drop;
 
+/// Permission to bring items from the game into a Creation (ADR 0007).
+public struct GameCargoIn() has drop;
+
+/// Permission to send items from a Creation to the game (ADR 0007).
+public struct GameCargoOut() has drop;
+
 /// One balance area with its own volume cap; the component's inner state.
 public struct Inventory has store {
     type_id: u64,
@@ -278,6 +284,7 @@ public fun game_item_to_chain_inventory(
     assert!(inv.used <= inv.capacity, EOverCapacity);
     frame.require(admin_service::sponsor_requirement());
     frame.require(online_requirement(entity, module_id));
+    frame.require(access::requirement<GameCargoIn>());
     req.enqueue(frame);
 }
 
@@ -297,6 +304,7 @@ public fun chain_item_to_game_inventory(
     inv.items.burn(key, quantity, entity_id, module_id, &mut inv.used);
     frame.require(admin_service::sponsor_requirement());
     frame.require(online_requirement(entity, module_id));
+    frame.require(access::requirement<GameCargoOut>());
     req.enqueue(frame);
 }
 
