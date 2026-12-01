@@ -418,7 +418,7 @@ public fun request_delete(entity: &mut Entity): (Request, DeleteTicket) {
 
 /// Consume the entity after `request_delete` and a completed request. Aborts
 /// while a component is installed: uninstall every component first. Strips the
-/// actions DF and deletes the UID. The derived `EntityKey` stays claimed.
+/// actions, docked and policy DFs and deletes the UID. The derived `EntityKey` stays claimed.
 public fun delete(mut entity: Entity, req: Request, ticket: DeleteTicket) {
     assert!(entity.version == VERSION, EWrongVersion);
     assert!(entity.is_locked(), ENotLocked);
@@ -432,6 +432,8 @@ public fun delete(mut entity: Entity, req: Request, ticket: DeleteTicket) {
     let _: VecMap<String, Action> = df::remove(&mut entity.id, OwnerActionsKey());
     let _: VecMap<String, Action> = df::remove(&mut entity.id, AdminActionsKey());
     let _: VecSet<ID> = df::remove(&mut entity.id, DockedEntitiesKey());
+    let policy: Policy = df::remove(&mut entity.id, PolicyKey());
+    policy.destroy();
     let Entity { id, version: _, key, access_cap_id: _, component_ids: _ } = entity;
     event::emit(EntityDeleted { entity_id: id.to_inner(), key });
     id.delete();

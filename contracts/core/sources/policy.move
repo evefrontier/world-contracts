@@ -111,6 +111,11 @@ public(package) fun new(): Policy {
     }
 }
 
+/// Drop a policy when its entity is deleted.
+public(package) fun destroy(policy: Policy) {
+    let Policy { version: _, open: _, status: _, manifest: _, rules: _ } = policy;
+}
+
 /// True for requirement types defined in `core::access`, which no rule or
 /// owner-enabled action may hold.
 public(package) fun is_access_requirement(requirement: &Requirement): bool {

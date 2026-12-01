@@ -907,6 +907,10 @@ fun delete_shared_entity() {
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     e.delete(req, ticket);
     ts::return_shared(acl);
+
+    // Every DF goes with the entity, the policy included: 6 if it were left behind.
+    let effects = ts::next_tx(&mut scenario, @0xA);
+    assert!(effects.deleted().length() == 7);
     scenario.end();
 }
 
