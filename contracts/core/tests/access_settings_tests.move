@@ -185,6 +185,54 @@ fun listed_character_attaches() {
     scenario.end();
 }
 
+/// OWNER (player B) authors a manifest listing PLAYER's (player A) character.
+/// A attaches it to their own Creation, whose cap is parked on their Character.
+#[test]
+fun listed_member_attaches_someone_elses_manifest() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let character_id = shared_entity(&mut scenario, 2, PLAYER);
+    let creation_id = shared_entity(&mut scenario, 1, character_id.to_address());
+
+    // B creates the manifest, adds A, and keeps the cap.
+    ts::next_tx(&mut scenario, OWNER);
+    let manifest_cap = manifest::new(string::utf8(b"members"), scenario.ctx());
+    let manifest_id = manifest_cap.manifest_id();
+    transfer::public_transfer(manifest_cap, OWNER);
+    ts::next_tx(&mut scenario, OWNER);
+    let mut m = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let manifest_cap = ts::take_from_sender<ManifestCap>(&scenario);
+    m.add_characters(&manifest_cap, vector[character_id]);
+    ts::return_to_sender(&scenario, manifest_cap);
+    ts::return_shared(m);
+
+    // A attaches it with their own character cap; no manifest cap involved.
+    ts::next_tx(&mut scenario, PLAYER);
+    let mut character = ts::take_shared_by_id<Entity>(&scenario, character_id);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    let m = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let character_cap = ts::take_from_sender<AccessCap>(&scenario);
+    let ticket = ts::receiving_ticket_by_id<AccessCap>(e.access_cap_id().destroy_some());
+    let (creation_cap, receipt) = character.borrow_access(&character_cap, ticket);
+    let mut req = access::attach_listed_manifest(
+        &mut e,
+        &m,
+        &character,
+        &character_cap,
+        scenario.ctx(),
+    );
+    e.verify_owner(&mut req, &creation_cap);
+    e.complete_request(req);
+    character.return_access(creation_cap, receipt);
+    assert!(e.policy().manifest() == option::some(manifest_id));
+
+    ts::return_to_sender(&scenario, character_cap);
+    ts::return_shared(m);
+    ts::return_shared(e);
+    ts::return_shared(character);
+    scenario.end();
+}
+
 #[test, expected_failure(abort_code = access::ENotListed)]
 fun unlisted_character_cannot_attach() {
     let mut scenario = ts::begin(ADMIN);
