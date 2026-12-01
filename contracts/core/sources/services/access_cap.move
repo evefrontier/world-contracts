@@ -13,7 +13,7 @@
 ///
 /// Any other object can hold a cap too: its module `receive`s it with a
 /// return-only receipt and puts it back with `return_to`, or moves it on with
-/// `release`. See ADR 0007.
+/// `transfer_from`. See ADR 0007.
 module core::access_cap;
 
 use core::{request::Request, requirement::{Self, Requirement}};
@@ -61,7 +61,7 @@ public struct Caller() has drop;
 public struct ReturnReceipt {
     origin: ID,
     cap_id: ID,
-    /// Set by `receive`: only `return_to` or `release` by the parent consume it.
+    /// Set by `receive`: only `return_to` or `transfer_from` by the parent consume it.
     return_only: bool,
 }
 
@@ -111,7 +111,7 @@ public fun borrow(
 }
 
 /// Lend a cap held by any object. The receipt is return-only: the parent's
-/// module must `return_to` or `release` it.
+/// module must `return_to` or `transfer_from` it.
 public fun receive(parent: &mut UID, ticket: Receiving<AccessCap>): (AccessCap, ReturnReceipt) {
     let cap = transfer::receive(parent, ticket);
     assert!(cap.version == VERSION, EWrongVersion);
@@ -124,7 +124,12 @@ public fun receive(parent: &mut UID, ticket: Receiving<AccessCap>): (AccessCap, 
 }
 
 /// Move a received cap from its parent to `new_owner`, consuming the receipt.
-public fun release(parent: &mut UID, cap: AccessCap, receipt: ReturnReceipt, new_owner: address) {
+public fun transfer_from(
+    parent: &mut UID,
+    cap: AccessCap,
+    receipt: ReturnReceipt,
+    new_owner: address,
+) {
     assert!(cap.transferable, ENotTransferable);
     let ReturnReceipt { origin, cap_id, return_only: _ } = receipt;
     assert!(parent.to_inner() == origin, EReceiptMismatch);

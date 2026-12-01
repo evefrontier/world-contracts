@@ -67,7 +67,7 @@ fun vault_lends_and_takes_back_cap() {
 }
 
 #[test]
-fun vault_releases_cap_to_new_owner() {
+fun vault_transfers_cap_to_new_owner() {
     let mut scenario = ts::begin(ADMIN);
     setup(&mut scenario);
     let creation = create_entity(&mut scenario, 1);
@@ -79,7 +79,7 @@ fun vault_releases_cap_to_new_owner() {
         let mut vault = ts::take_shared_by_id<Vault>(&scenario, vault_id);
         let ticket = ts::receiving_ticket_by_id<AccessCap>(cap_id);
         let (cap, receipt) = access_cap::receive(&mut vault.id, ticket);
-        access_cap::release(&mut vault.id, cap, receipt, OWNER);
+        access_cap::transfer_from(&mut vault.id, cap, receipt, OWNER);
         ts::return_shared(vault);
     };
 
@@ -107,7 +107,7 @@ fun received_cap_cannot_transfer_with_receipt() {
 }
 
 #[test, expected_failure(abort_code = access_cap::ENotTransferable)]
-fun soulbound_cap_cannot_be_released() {
+fun soulbound_cap_cannot_leave_vault() {
     let mut scenario = ts::begin(ADMIN);
     setup(&mut scenario);
     let creation = create_entity(&mut scenario, 1);
@@ -118,7 +118,7 @@ fun soulbound_cap_cannot_be_released() {
     let mut vault = ts::take_shared_by_id<Vault>(&scenario, vault_id);
     let ticket = ts::receiving_ticket_by_id<AccessCap>(cap_id);
     let (cap, receipt) = access_cap::receive(&mut vault.id, ticket);
-    access_cap::release(&mut vault.id, cap, receipt, OWNER);
+    access_cap::transfer_from(&mut vault.id, cap, receipt, OWNER);
     abort
 }
 
