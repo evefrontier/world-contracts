@@ -13,10 +13,13 @@ use sui::vec_map::{Self, VecMap};
 
 #[error(code = 0)]
 const EWrongVersion: vector<u8> = b"Policy version does not match the package version";
+#[error(code = 1)]
+const ETooManyRules: vector<u8> = b"Policy would exceed its maximum number of rules";
 
 // === Constants ===
 
 const VERSION: u64 = 1;
+const MAX_RULES: u64 = 100;
 
 // === Structs ===
 
@@ -98,6 +101,10 @@ public fun action(key: &RuleKey): Option<String> {
     key.action
 }
 
+public fun max_rules(): u64 {
+    MAX_RULES
+}
+
 // === Package Functions ===
 
 /// A closed, Owned policy with no manifest or rules.
@@ -116,13 +123,14 @@ public(package) fun destroy(policy: Policy) {
     let Policy { version: _, open: _, status: _, manifest: _, rules: _ } = policy;
 }
 
-/// True for requirement types defined in `core::access`, which no rule or
-/// owner-enabled action may hold.
-public(package) fun is_access_requirement(requirement: &Requirement): bool {
+/// True for requirement types defined in `core::access` or `core::manifest`,
+/// which no rule or owner-enabled action may hold.
+public(package) fun is_reserved_requirement(requirement: &Requirement): bool {
     let requirement_type = requirement.type_name();
     let core_type = type_name::with_original_ids<Policy>();
+    let module_name = requirement_type.module_string();
     requirement_type.address_string() == core_type.address_string()
-        && requirement_type.module_string() == ascii::string(b"access")
+        && (module_name == ascii::string(b"access") || module_name == ascii::string(b"manifest"))
 }
 
 public(package) fun assert_version(policy: &Policy) {
@@ -141,10 +149,12 @@ public(package) fun set_manifest(policy: &mut Policy, manifest: Option<ID>) {
     policy.manifest = manifest;
 }
 
-/// Set or replace the rule under `key`.
+/// Set or replace the rule under `key`; at most `MAX_RULES` keys.
 public(package) fun set_rule(policy: &mut Policy, key: RuleKey, rule: vector<Requirement>) {
     if (policy.rules.contains(&key)) {
         let (_, _old) = policy.rules.remove(&key);
+    } else {
+        assert!(policy.rules.length() < MAX_RULES, ETooManyRules);
     };
     policy.rules.insert(key, rule);
 }

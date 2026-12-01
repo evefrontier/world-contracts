@@ -211,6 +211,19 @@ fun run_with(scenario: &mut Scenario, creation_id: ID, cap: &AccessCap, op: u8) 
     ts::return_shared(e);
 }
 
+#[test, expected_failure(abort_code = access::ENoClaimant)]
+fun abandoned_entity_needs_a_cap_to_settle() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let id = shared_entity(&mut scenario, 1, OWNER);
+    run(&mut scenario, OWNER, id, ABANDON);
+    ts::next_tx(&mut scenario, ADMIN);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, id);
+    let acl = take_acl(&scenario);
+    settle(&mut e, &acl, scenario.ctx());
+    abort
+}
+
 #[test, expected_failure(abort_code = access::ENotClaimable)]
 fun owned_entity_cannot_be_claimed() {
     let mut scenario = ts::begin(ADMIN);

@@ -277,6 +277,37 @@ fun rule_cannot_hold_member_requirement() {
     abort
 }
 
+#[test, expected_failure(abort_code = policy::ETooManyRules)]
+fun rules_are_capped() {
+    let mut scenario = ts::begin(ADMIN);
+    let (creation_id, _, _) = world(&mut scenario, false);
+
+    ts::next_tx(&mut scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    let cap = cap_of(&scenario, &e);
+    policy::max_rules().do!(|i| {
+        let mut req = access::set_rule<Perm>(
+            &mut e,
+            option::some(i.to_string()),
+            vector[],
+            scenario.ctx(),
+        );
+        e.verify_owner(&mut req, &cap);
+        e.complete_request(req);
+    });
+    // Replacing an existing rule still fits.
+    let mut req = access::set_rule<Perm>(
+        &mut e,
+        option::some(0u64.to_string()),
+        vector[],
+        scenario.ctx(),
+    );
+    e.verify_owner(&mut req, &cap);
+    e.complete_request(req);
+    let _req = access::set_rule<Perm>(&mut e, none(), vector[], scenario.ctx());
+    abort
+}
+
 #[test]
 fun owner_sets_and_clears_builder_rule() {
     let mut scenario = ts::begin(ADMIN);
@@ -322,6 +353,18 @@ fun owner_action_cannot_hold_access_requirement() {
     ts::next_tx(&mut scenario, OWNER);
     let mut e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
     let act = action::new(vector[access::requirement<Perm>()]);
+    let _req = e.enable_action(string::utf8(b"act"), act, scenario.ctx());
+    abort
+}
+
+#[test, expected_failure(abort_code = entity::EReservedRequirement)]
+fun owner_action_cannot_hold_member_requirement() {
+    let mut scenario = ts::begin(ADMIN);
+    let (creation_id, _, manifest_id) = world(&mut scenario, false);
+
+    ts::next_tx(&mut scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    let act = action::new(vector[manifest::member_requirement(manifest_id)]);
     let _req = e.enable_action(string::utf8(b"act"), act, scenario.ctx());
     abort
 }

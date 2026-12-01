@@ -66,7 +66,8 @@ const EWrongSource: vector<u8> = b"Source is neither this entity nor docked with
 #[error(code = 16)]
 const ESelfDock: vector<u8> = b"Entity cannot be docked to itself";
 #[error(code = 17)]
-const EReservedRequirement: vector<u8> = b"Owner actions cannot hold access requirements";
+const EReservedRequirement: vector<u8> =
+    b"Owner actions cannot hold access or manifest requirements";
 #[error(code = 18)]
 const ECapNotStale: vector<u8> = b"AccessCap is still the entity's current cap";
 
@@ -292,7 +293,7 @@ public fun enable_action(
     action: Action,
     _ctx: &mut TxContext,
 ): Request {
-    let reserved = action.requirements().any!(|r| policy::is_access_requirement(r));
+    let reserved = action.requirements().any!(|r| policy::is_reserved_requirement(r));
     assert!(!reserved, EReservedRequirement);
     add_action(entity, OwnerActionsKey(), name, action);
     request::new(

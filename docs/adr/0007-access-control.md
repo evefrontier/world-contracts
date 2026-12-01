@@ -230,7 +230,7 @@ public struct Policy has store {
     open: bool,                                      // anyone meets a permission that has no rule
     status: Status,                                  // Owned (default), Released or Abandoned
     manifest: Option<ID>,                            // the main manifest; none = owner only
-    rules: VecMap<RuleKey, vector<Requirement>>,
+    rules: VecMap<RuleKey, vector<Requirement>>,     // at most 100 keys; no access or Member requirements
 }
 public enum Status has copy, drop, store { Owned, Released, Abandoned }
 public struct RuleKey has copy, drop, store {

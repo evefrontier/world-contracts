@@ -39,6 +39,8 @@ const ENotReleased: vector<u8> = b"Only a Released entity can be recalled";
 const EAlreadyAbandoned: vector<u8> = b"Entity is already abandoned";
 #[error(code = 9)]
 const ENotClaimable: vector<u8> = b"Only a Released or Abandoned entity can be claimed";
+#[error(code = 10)]
+const ENoClaimant: vector<u8> = b"Mint the claimant's cap before settling the claim";
 
 // === Structs ===
 
@@ -158,7 +160,7 @@ public fun set_rule<P>(
     rule: vector<Requirement>,
     _ctx: &mut TxContext,
 ): Request {
-    let reserved = rule.any!(|r| policy::is_access_requirement(r) || r.is<manifest::Member>());
+    let reserved = rule.any!(|r| policy::is_reserved_requirement(r));
     assert!(!reserved, EReservedRequirement);
     put_rule<P>(entity, action, rule)
 }
@@ -243,6 +245,7 @@ public fun permission_of(requirement: &Requirement): ascii::String {
 public fun settle_claim(entity: &mut Entity, _ctx: &mut TxContext): Request {
     let policy = entity.policy();
     assert!(policy.is_released() || policy.is_abandoned(), ENotClaimable);
+    assert!(entity.access_cap_id().is_some(), ENoClaimant);
     set_status(entity, policy::owned());
     entity.locked_request(vector[admin_service::admin_requirement()])
 }
