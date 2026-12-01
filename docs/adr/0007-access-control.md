@@ -221,6 +221,7 @@ public struct Manifest has key {     // shared, usable by many Creations
     cap_id: ID,
     name: String,                    // e.g. "members", "haulers"
     characters: Table<ID, bool>,     // character entity ids
+    roster_version: u64,             // +1 on every remove_characters call
 }
 public struct ManifestCap has key, store { id: UID, manifest_id: ID }   // holder = author
 
@@ -248,6 +249,10 @@ and decides who may edit.
 - **One list per manifest.** A tribe with roles makes one manifest per role.  
 Manifests are never deleted, only emptied, so no Creation can point at a  
 missing one.
+- **Roster version.** Each `remove_characters` call adds one to `roster_version`;
+adding characters leaves it unchanged. An extension that encrypts with Seal can tie its
+key id to `manifest_id || roster_version`, so removed characters cannot decrypt
+anything encrypted after their removal.
 - **A list rule** is `[Member(manifest_id)]`. It can name any manifest the owner
 could attach (one they authored or are on), not only the main one.
 - **Permission names** are stored as type-name strings, so `resolve` can look a

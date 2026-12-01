@@ -90,6 +90,7 @@ fun new_shares_empty_manifest() {
     let cap = ts::take_from_sender<ManifestCap>(&scenario);
     assert!(manifest.name() == string::utf8(b"members"));
     assert!(manifest.size() == 0);
+    assert!(manifest.roster_version() == 0);
     assert!(manifest.cap_id() == object::id(&cap));
     ts::return_to_sender(&scenario, cap);
     ts::return_shared(manifest);
@@ -109,6 +110,29 @@ fun author_adds_removes_and_renames() {
     manifest.remove_characters(&cap, vector[character_id]);
     assert!(manifest.name() == string::utf8(b"haulers"));
     assert!(!manifest.contains(character_id));
+    ts::return_to_sender(&scenario, cap);
+    ts::return_shared(manifest);
+    scenario.end();
+}
+
+#[test]
+fun removal_bumps_roster_version_once() {
+    let mut scenario = ts::begin(ADMIN);
+    let (first, manifest_id) = setup_listed(&mut scenario);
+    let second = create_character(&mut scenario, 2, AUTHOR);
+    let third = create_character(&mut scenario, 3, AUTHOR);
+    add(&mut scenario, manifest_id, vector[second, third]);
+
+    ts::next_tx(&mut scenario, AUTHOR);
+    let mut manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let cap = ts::take_from_sender<ManifestCap>(&scenario);
+    assert!(manifest.roster_version() == 0);
+    manifest.remove_characters(&cap, vector[first, second]);
+    assert!(manifest.roster_version() == 1);
+    manifest.remove_characters(&cap, vector[third]);
+    assert!(manifest.roster_version() == 2);
+    manifest.add_characters(&cap, vector[first]);
+    assert!(manifest.roster_version() == 2);
     ts::return_to_sender(&scenario, cap);
     ts::return_shared(manifest);
     scenario.end();

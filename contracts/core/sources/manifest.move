@@ -42,6 +42,8 @@ public struct Manifest has key {
     cap_id: ID,
     name: String,
     characters: Table<ID, bool>,
+    /// Bumped on every removal, so Seal policies can rotate keys away from removed characters.
+    roster_version: u64,
 }
 
 /// The author's key to one manifest.
@@ -74,6 +76,7 @@ public struct CharactersAdded has copy, drop {
 public struct CharactersRemoved has copy, drop {
     manifest_id: ID,
     characters: vector<ID>,
+    roster_version: u64,
 }
 
 // === Public Functions ===
@@ -91,6 +94,7 @@ public fun new(name: String, ctx: &mut TxContext): ManifestCap {
         cap_id,
         name,
         characters: table::new(ctx),
+        roster_version: 0,
     });
     cap
 }
@@ -116,14 +120,19 @@ public fun add_characters(manifest: &mut Manifest, cap: &ManifestCap, characters
     event::emit(CharactersAdded { manifest_id: manifest.id.to_inner(), characters });
 }
 
-/// Remove characters by entity id.
+/// Remove characters by entity id and bump the roster version once.
 public fun remove_characters(manifest: &mut Manifest, cap: &ManifestCap, characters: vector<ID>) {
     manifest.assert_author(cap);
     characters.do_ref!(|character| {
         assert!(manifest.characters.contains(*character), ENotListed);
         manifest.characters.remove(*character);
     });
-    event::emit(CharactersRemoved { manifest_id: manifest.id.to_inner(), characters });
+    manifest.roster_version = manifest.roster_version + 1;
+    event::emit(CharactersRemoved {
+        manifest_id: manifest.id.to_inner(),
+        characters,
+        roster_version: manifest.roster_version,
+    });
 }
 
 /// Requirement: the caller's character is on `manifest_id`.
@@ -174,6 +183,10 @@ public fun contains(manifest: &Manifest, character: ID): bool {
 
 public fun size(manifest: &Manifest): u64 {
     manifest.characters.length()
+}
+
+public fun roster_version(manifest: &Manifest): u64 {
+    manifest.roster_version
 }
 
 public fun manifest_id(cap: &ManifestCap): ID {
