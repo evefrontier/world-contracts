@@ -139,7 +139,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=integration-${{ matrix.arch }}
 
       - name: Restore pnpm store cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/pnpm-store
           key: pnpm-store-${{ matrix.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
