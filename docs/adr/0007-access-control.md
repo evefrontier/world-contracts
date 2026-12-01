@@ -431,3 +431,8 @@ their own rules, permissions and lists; the owner cap can live in any contract.
 **Harder:** every owner-gated handler moves to a named permission; frequent removals need a transaction (a list is stale
 until edited); the game server stays responsible for checking presence, `UseModule`,
 which Shells go into Command Modules and the claiming character.
+
+**Deployment:** this needs a fresh publish, not a package upgrade. `Request` and
+`ReturnReceipt` gain fields and the Shell API is removed, which an upgrade does not
+allow, so every entity is created by the new `entity::new` and has its `Policy`.
+No backfill for older entities is planned.
