@@ -599,6 +599,12 @@ public(package) fun locked_request(
     request::new(option::some(entity.id.to_inner()), requires)
 }
 
+/// Leave the entity with no owner: its current cap goes stale.
+public(package) fun drop_access(entity: &mut Entity) {
+    assert!(entity.version == VERSION, EWrongVersion);
+    entity.access_cap_id = option::none();
+}
+
 /// Abort unless `cap` is this entity's current cap.
 public(package) fun assert_current_cap(entity: &Entity, cap: &AccessCap) {
     assert!(entity.version == VERSION, EWrongVersion);

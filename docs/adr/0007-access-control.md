@@ -26,7 +26,7 @@ Five ideas:
 
 | Idea                              | In plain words                                                                                                                                                                              |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Owner**                         | The builder at first, then whoever or who claimed it. On chain: whoever holds the Creation's owner cap. The owner can always do everything. A Creation always has an owner until someone claims it. |
+| **Owner**                         | The builder at first, then whoever claimed it. On chain: whoever holds the Creation's current owner cap. The owner can always do everything. An abandoned Creation has no owner until someone claims it. |
 | **Manifest**                      | A shared object holding one list of characters, e.g. a tribe's *members*. Its author creates it and keeps it up to date, e.g. a tribe officer. It is not part of a Creation: one manifest can be used by many Creations, and a tribe makes one per role (*members*, *haulers*). |
 | **Permission**                    | A name for a kind of action: switch the grid, run a module, refuel, move cargo, and so on. Actions ask for a permission instead of "the owner".                                             |
 | **Policy**                        | Settings on each Creation: which manifest it follows (its main manifest), optional rules per permission or per action, an **open** switch that lets anyone do what has no rule (never claim). |
@@ -50,10 +50,11 @@ Key behaviours:
 - **Ownership moves only through the owner.** The owner releases the Creation
 so a character on the main manifest can claim it, or abandons it so any character
 can. Nobody takes an Owned Creation.
-- **Always an owner.** Three states, Owned, Released and Abandoned. The owner
-keeps the cap until a claim mints a new one to someone else.
-- **Abandon is final.** Anyone may then use the Creation, whatever rules it has;
-nothing switches it back, and any character can claim it.
+- **Three states.** Owned, Released and Abandoned. An Owned or Released Creation
+has an owner, who keeps the cap until a claim mints a new one to someone else.
+- **Abandon drops the owner.** The owner cap stops working at once, so the old
+owner has no rights left. Anyone may then use the Creation, whatever rules it
+has; nothing switches it back, and any character can claim it.
 - **The manifest stays.** Changing owner keeps the manifest and rules attached
 until the owner replaces them.
 - **The owner always wins.** Removing the owner from the manifest doesn't take
@@ -141,7 +142,7 @@ sequenceDiagram
 
     Owner->>Game: press "Abandon" and confirm (in game)
     Game->>Chain: access::abandon, owner cap, sponsored by game
-    Note over Chain: Policy.status = Abandoned (anyone may use it), old owner still holds the cap
+    Note over Chain: Policy.status = Abandoned (anyone may use it), no owner: the old cap is stale
     Anyone->>Game: board or place a Shell (in game)
     Game->>Game: check status = Abandoned and Anyone is a character
     Game->>Chain: one admin tx: mint_access to Anyone's Character (replaces the old cap), settle_claim (status = Owned)
@@ -252,16 +253,13 @@ could attach (one they authored or are on), not only the main one.
 - **Permission names** are stored as type-name strings, so `resolve` can look a
 rule up from the popped requirement without knowing `P`.
 - **Ownership state** is `Policy.status`: Owned (default), Released or
-Abandoned. A Creation always has an owner, the cap holder, in each; ownership
-changes only at a claim or a hand-over.
+Abandoned. An Owned or Released Creation has an owner, the cap holder;
+`abandon` clears the entity's current cap, so an Abandoned one has none.
+Ownership otherwise changes only at a claim or a hand-over.
 - `Request` gains `action: Option<String>` (set by `entity::interact`) so a
 rule can target one named action.
-- **Owner-only actions skip the policy.** Policy edits and `release`, `recall`,
-`abandon` require the owner cap directly (`access_cap::Owner`, plus the sponsor
-for the last three) and never go through `resolve`, so no rule or `open` can
-reach them. `set_rule` and `entity::enable_action` reject requirement types
-defined in `core::access`; `set_rule` also rejects `Member`, so every list rule
-goes through the attach check (`set_list_rule`).
+- **Owner-only actions skip the policy.** Policy edits, `release` and `recall`
+require the owner cap directly. .
 - **A member proves who they are** with their Character's current cap, held in
 their wallet or borrowed from a vault.
 
@@ -352,8 +350,8 @@ main manifest. Only the owner and an Abandoned Creation come first.
 
 **Ownership**
 
-- There is always an owner: the cap holder. It changes only by hand-over (cap
-transfer, status kept) or a claim.
+- The owner is the holder of the current cap. It changes by hand-over (cap
+transfer, status kept) or a claim; 
 - Claim (game server, one admin transaction): Released → a character on the main
 manifest (anyone with no manifest); Abandoned → any character;
 first claim wins. `mint_access` to the claimant + `settle_claim` (status back to

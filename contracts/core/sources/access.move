@@ -214,11 +214,14 @@ public fun recall(entity: &mut Entity, _ctx: &mut TxContext): Request {
     ownership_request(entity)
 }
 
-/// Give the entity up: anyone may use or claim it. Final. Owner, game-sponsored.
-public fun abandon(entity: &mut Entity, _ctx: &mut TxContext): Request {
+/// Give the entity up: `cap` stops working, the entity has no owner, and anyone
+/// may use or claim it. Final. Owner, game-sponsored.
+public fun abandon(entity: &mut Entity, cap: &AccessCap, _ctx: &mut TxContext): Request {
     assert!(!entity.policy().is_abandoned(), EAlreadyAbandoned);
+    entity.assert_current_cap(cap);
     set_status(entity, policy::abandoned());
-    ownership_request(entity)
+    entity.drop_access();
+    entity.locked_request(vector[admin_service::sponsor_requirement()])
 }
 
 // === View Functions ===

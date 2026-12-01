@@ -317,7 +317,10 @@ export function clearRule(
 
 export type OwnershipChange = 'release' | 'recall' | 'abandon'
 
-/** Release, recall or abandon. Owner cap; the gas sponsor must be on `AdminACL`. */
+/**
+ * Release, recall or abandon. Owner cap; the gas sponsor must be on `AdminACL`.
+ * Abandon checks the cap itself and drops it: the entity is left with no owner.
+ */
 export function changeOwnership(
   tx: Transaction,
   config: WorldConfig,
@@ -325,12 +328,13 @@ export function changeOwnership(
   ownerCap: string | TransactionArgument,
   change: OwnershipChange,
 ): void {
+  const abandon = change === 'abandon'
   const request = tx.moveCall({
     target: target(config, change),
-    arguments: [entity],
+    arguments: abandon ? [entity, obj(tx, ownerCap)] : [entity],
   })
   verifySponsor(tx, config, request)
-  verifyOwner(tx, config, entity, request, ownerCap)
+  if (!abandon) verifyOwner(tx, config, entity, request, ownerCap)
   completeRequest(tx, config, entity, request)
 }
 

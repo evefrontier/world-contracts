@@ -37,22 +37,23 @@ fun shared_entity(scenario: &mut Scenario, id: u64, owner: address): ID {
     entity_id
 }
 
-fun start(e: &mut Entity, op: u8, ctx: &mut TxContext): Request {
-    if (op == RELEASE) access::release(e, ctx)
+/// Run `op` with sponsor + owner cap. Abandon checks the cap itself.
+fun finish(e: &mut Entity, acl: &AdminACL, cap: &AccessCap, op: u8, ctx: &mut TxContext) {
+    let mut req = if (op == RELEASE) access::release(e, ctx)
     else if (op == RECALL) access::recall(e, ctx)
-    else access::abandon(e, ctx)
+    else access::abandon(e, cap, ctx);
+    admin_service::verify_sponsor(&mut req, acl, ctx);
+    if (op != ABANDON) e.verify_owner(&mut req, cap);
+    e.complete_request(req);
 }
 
-/// `sender` runs `op` on `creation_id` with sponsor + owner cap.
+/// `sender` runs `op` on `creation_id` with its current owner cap.
 fun run(scenario: &mut Scenario, sender: address, creation_id: ID, op: u8) {
     ts::next_tx(scenario, sender);
     let mut e = ts::take_shared_by_id<Entity>(scenario, creation_id);
     let acl = take_acl(scenario);
     let cap = ts::take_from_sender_by_id<AccessCap>(scenario, e.access_cap_id().destroy_some());
-    let mut req = start(&mut e, op, scenario.ctx());
-    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
-    e.verify_owner(&mut req, &cap);
-    e.complete_request(req);
+    finish(&mut e, &acl, &cap, op, scenario.ctx());
     ts::return_to_sender(scenario, cap);
     ts::return_shared(acl);
     ts::return_shared(e);
@@ -112,10 +113,12 @@ fun abandon_is_final() {
     let mut scenario = ts::begin(ADMIN);
     setup(&mut scenario);
     let id = shared_entity(&mut scenario, 1, OWNER);
-    run(&mut scenario, OWNER, id, RELEASE);
-    run(&mut scenario, OWNER, id, ABANDON);
+    ts::next_tx(&mut scenario, OWNER);
+    let cap = ts::take_from_sender<AccessCap>(&scenario);
+    run_with(&mut scenario, id, &cap, RELEASE);
+    run_with(&mut scenario, id, &cap, ABANDON);
     assert!(status_of(&mut scenario, id) == policy::abandoned());
-    run(&mut scenario, OWNER, id, RECALL);
+    run_with(&mut scenario, id, &cap, RECALL);
     abort
 }
 
@@ -124,8 +127,38 @@ fun abandon_twice_aborts() {
     let mut scenario = ts::begin(ADMIN);
     setup(&mut scenario);
     let id = shared_entity(&mut scenario, 1, OWNER);
+    ts::next_tx(&mut scenario, OWNER);
+    let cap = ts::take_from_sender<AccessCap>(&scenario);
+    run_with(&mut scenario, id, &cap, ABANDON);
+    run_with(&mut scenario, id, &cap, ABANDON);
+    abort
+}
+
+#[test]
+fun abandon_drops_the_owner() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let id = shared_entity(&mut scenario, 1, OWNER);
     run(&mut scenario, OWNER, id, ABANDON);
+    ts::next_tx(&mut scenario, ADMIN);
+    let e = ts::take_shared_by_id<Entity>(&scenario, id);
+    assert!(e.access_cap_id().is_none());
+    assert!(e.policy().is_abandoned());
+    ts::return_shared(e);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = entity::EStaleAccessCap)]
+fun abandoned_cap_cannot_edit_policy() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let id = shared_entity(&mut scenario, 1, OWNER);
     run(&mut scenario, OWNER, id, ABANDON);
+    ts::next_tx(&mut scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, id);
+    let cap = ts::take_from_sender<AccessCap>(&scenario);
+    let mut req = access::set_open(&mut e, true, scenario.ctx());
+    e.verify_owner(&mut req, &cap);
     abort
 }
 
@@ -173,10 +206,7 @@ fun run_with(scenario: &mut Scenario, creation_id: ID, cap: &AccessCap, op: u8) 
     ts::next_tx(scenario, OWNER);
     let mut e = ts::take_shared_by_id<Entity>(scenario, creation_id);
     let acl = take_acl(scenario);
-    let mut req = start(&mut e, op, scenario.ctx());
-    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
-    e.verify_owner(&mut req, cap);
-    e.complete_request(req);
+    finish(&mut e, &acl, cap, op, scenario.ctx());
     ts::return_shared(acl);
     ts::return_shared(e);
 }
