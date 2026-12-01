@@ -156,7 +156,7 @@ public(package) fun remove_rule(policy: &mut Policy, key: RuleKey): bool {
     true
 }
 
-/// Copy every field of `from` (used when a section is detached).
+/// Copy every field of `from`, for `access::migrate`.
 public(package) fun copy_from(policy: &mut Policy, from: &Policy) {
     policy.open = from.open;
     policy.status = from.status;

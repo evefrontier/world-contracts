@@ -166,7 +166,8 @@ export function migrateSection(
 
 /**
  * Detach `section` from `source` into a new creation under `target`'s key,
- * unowned and dark, with its own power grid. The new creation is shared once
+ * with its own power grid and a fresh access policy. It has no owner until the
+ * game claims it with `mint_access` (ADR 0007). The new creation is shared once
  * its Layout holds the section, which consumes it: read its id from the
  * transaction effects. One PTB, admin-signed.
  */
@@ -191,7 +192,8 @@ export function detachSection(
 /**
  * Merge creation `absorbed` into `survivor`: move every section and module of
  * `absorbed`, then remove its Layout and grid and delete it. `absorbed` must
- * hold nothing else and have no Shell (clear it first). One PTB, admin-signed.
+ * hold nothing else. The moved sections follow `survivor`'s owner and policy.
+ * One PTB, admin-signed.
  */
 export function mergeCreation(
   tx: Transaction,

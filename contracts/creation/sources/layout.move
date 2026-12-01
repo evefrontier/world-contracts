@@ -6,8 +6,6 @@
 /// belongs to at most one section, and a Creation always has at least one
 /// section. Sections live in a `Table` with a module -> section index beside it,
 /// so an edit touches only the sections it changes.
-///
-/// The chain records no Shell or Command Module (ADR 0007).
 module creation::layout;
 
 use core::{

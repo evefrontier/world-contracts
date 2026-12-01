@@ -325,7 +325,7 @@ admin-only, and `undock` needs no permission.
 | Owner + game server               | `release`, `recall`, `abandon` (built by the game client, game-sponsored)                                                 |
 | Manifest author (cap holder)      | Create a manifest, rename it, add or remove members                                                                       |
 | Member                            | Prove they are on a manifest with their Character's current cap                                                          |
-| Game server                       | Dock (after `Dock`), undock, detach a section (copy the policy, mint its cap), merge, claim |
+| Game server                       | Dock (after `Dock`), undock, detach a section (fresh policy, no owner), merge, claim |
 | `entity::new`                     | Add the policy to every entity                                                                                            |
 
 Attaching a manifest, as the main one or in a rule, needs its author (cap
@@ -361,11 +361,17 @@ Owned).
 
 **Structure** (game server, admin)
 
-- Detach: the new section copies the policy (`access::migrate`) and gets a cap
-minted to the original cap's holder.
+- Detach: the new section starts with a fresh policy from `entity::new` and no
+owner cap, whatever the source's owner or status (an Abandoned source too). It
+stays ownerless, so no permission passes, until the game server claims it for
+someone with `mint_access`; there is no status to settle.
+- Detach and merge: a section moved into another Creation follows that
+Creation's owner and policy.
 - Merge: only Creations the owner owns, or one claimed in the merge. The absorbing
 Creation keeps its owner and policy; stale caps are deleted with
 `destroy_stale_access`.
+- `access::migrate` copies one entity's policy onto another. No flow uses it
+yet; it is kept for one that should carry a policy across.
 
 ### Builder extensions
 

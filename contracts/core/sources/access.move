@@ -244,7 +244,8 @@ public fun settle_claim(entity: &mut Entity, _ctx: &mut TxContext): Request {
     entity.locked_request(vector[admin_service::admin_requirement()])
 }
 
-/// Copy `from`'s policy onto `to`, a section split off from it. Admin only.
+/// Copy `from`'s policy onto `to`. A detached section does not use it: it
+/// starts with a fresh policy. Admin only.
 public fun migrate(from: &Entity, to: &mut Entity, _ctx: &mut TxContext): Request {
     to.policy_mut().copy_from(from.policy());
     to.locked_request(vector[admin_service::admin_requirement()])
