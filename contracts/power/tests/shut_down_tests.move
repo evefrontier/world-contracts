@@ -19,7 +19,7 @@ use power::{
         set_fuel_bay,
         set_generator,
         setup_entity,
-        shut_down
+        shut_down,
     },
     power_grid::{Self, GridShutDown}
 };

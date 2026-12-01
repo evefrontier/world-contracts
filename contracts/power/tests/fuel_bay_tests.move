@@ -49,7 +49,7 @@ use power::{
         thermal,
         stashed_fuel,
         uninstall_fuel,
-        volatility
+        volatility,
     },
     power_grid
 };

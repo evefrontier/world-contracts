@@ -34,7 +34,7 @@ use power::{
         volatility,
         withdraw,
         withdraw_from_bay,
-        withdraw_type
+        withdraw_type,
     },
     power_grid
 };

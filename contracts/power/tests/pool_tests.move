@@ -30,7 +30,7 @@ use power::{
         stored_draw,
         thermal,
         volatility,
-        volatility_limit
+        volatility_limit,
     },
     power_grid::{Self, DrawChanged, Fuel, PoolView, PowerStatus}
 };
