@@ -413,15 +413,8 @@ contract).
 ## Open questions
 
 1. Builder rules on refuel and game cargo: needs the game server to sponsor
-
    builder calls safely (templates plus an allowlist). 
-2. How `Dock` is met on chain. Docking is admin-sent, so neither the owner cap
-   nor a member's Character cap is in the transaction; only open, Abandoned or
-   an empty rule could pass `resolve`. Options: the game server checks the
-   policy off chain (as for `UseModule`), or an admin-vouched member proof.
-   Not implemented until decided.
-3. Which in-game actions are shared and which are owner-only is game design's
-
+2. Which in-game actions are shared and which are owner-only is game design's
    call. The chain only enforces sharing for actions that are on chain.
 
 ## Consequences

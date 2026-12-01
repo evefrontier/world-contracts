@@ -7,13 +7,14 @@ use core::{
     action,
     admin_service::{Self, AdminACL},
     entity::{Self, Entity},
+    manifest::{Self, Manifest, ManifestCap},
     object_registry::ObjectRegistry,
     request::{Self, Request},
     requirement::{Self, Requirement},
     test_helpers::{claim, setup, take_acl, take_registry, tenant}
 };
 use inventory::{inventory, item::{Self, Item}};
-use power::{grid_fuel, grid_generator, grid_load, grid_scenario, power_grid};
+use power::{grid_fuel::{Self, Refuel}, grid_generator, grid_load, grid_scenario, power_grid};
 use std::string::{Self, String};
 use sui::{bcs, clock::{Self, Clock}, event, test_scenario as ts};
 use variant::variant::{Self, Variant, VariantKey, VariantRegistry};
@@ -2252,6 +2253,155 @@ fun deposit_fuel_item_without_owner_aborts() {
     let e_id = fuelled_unit(&mut scenario, 5);
     let fuel = default_fuel(&mut scenario);
     burn_fuel(&mut scenario, e_id, fuel, fuel, 3 * grid_scenario::kg(), true, false);
+    abort
+}
+
+// === deposit_fuel_item by a manifest member ===
+
+/// OWNER's fuelled unit with a `member_withdraw` action (no owner cap in it),
+/// PLAYER's character on a "members" manifest that OWNER authors and attaches
+/// as the main one. Returns (unit, fuel, members, character).
+fun member_unit(scenario: &mut ts::Scenario): (ID, ID, ID, ID) {
+    setup(scenario);
+    let e_id = fuelled_unit(scenario, 5);
+    let fuel = default_fuel(scenario);
+    let any = option::none();
+    let withdraw = inventory::withdraw_requirement(MODULE_ID, any, any, any, any);
+    owner_enable(scenario, e_id, OWNER, b"member_withdraw", action::new(vector[withdraw]));
+
+    ts::next_tx(scenario, ADMIN);
+    let mut registry = take_registry(scenario);
+    let acl = take_acl(scenario);
+    let mut character = claim(&mut registry, &acl, 2, scenario.ctx());
+    let mut req = character.mint_access(PLAYER, false, scenario.ctx());
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    character.complete_request(req);
+    let character_id = character.id();
+    character.share();
+    ts::return_shared(acl);
+    ts::return_shared(registry);
+
+    let members_id = owner_manifest(scenario, b"members", vector[character_id]);
+    ts::next_tx(scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(scenario, e_id);
+    let cap = ts::take_from_sender<AccessCap>(scenario);
+    let m = ts::take_shared_by_id<Manifest>(scenario, members_id);
+    let manifest_cap = ts::take_from_sender_by_id<ManifestCap>(scenario, m.cap_id());
+    let mut req = access::attach_manifest(&mut e, &m, &manifest_cap, scenario.ctx());
+    e.verify_owner(&mut req, &cap);
+    e.complete_request(req);
+    ts::return_to_sender(scenario, manifest_cap);
+    ts::return_to_sender(scenario, cap);
+    ts::return_shared(m);
+    ts::return_shared(e);
+    (e_id, fuel, members_id, character_id)
+}
+
+/// OWNER authors manifest `name` listing `characters` and keeps its cap.
+fun owner_manifest(scenario: &mut ts::Scenario, name: vector<u8>, characters: vector<ID>): ID {
+    ts::next_tx(scenario, OWNER);
+    let manifest_cap = manifest::new(string::utf8(name), scenario.ctx());
+    let manifest_id = manifest_cap.manifest_id();
+    transfer::public_transfer(manifest_cap, OWNER);
+    ts::next_tx(scenario, OWNER);
+    let mut m = ts::take_shared_by_id<Manifest>(scenario, manifest_id);
+    let manifest_cap = ts::take_from_sender_by_id<ManifestCap>(scenario, m.cap_id());
+    m.add_characters(&manifest_cap, characters);
+    ts::return_to_sender(scenario, manifest_cap);
+    ts::return_shared(m);
+    manifest_id
+}
+
+/// PLAYER, game-sponsored, takes `qty` of the unit's fuel out (`CargoOut`) and
+/// burns it into the bay (`Refuel`), proving both with their character on
+/// `proof`.
+fun member_burns_fuel(
+    scenario: &mut ts::Scenario,
+    e_id: ID,
+    fuel: ID,
+    proof: ID,
+    character_id: ID,
+    qty: u64,
+) {
+    ensure_admin_sponsors(scenario);
+    next_tx_owner_signs_admin_pays(scenario, PLAYER);
+    let mut e = ts::take_shared_by_id<Entity>(scenario, e_id);
+    let character = ts::take_shared_by_id<Entity>(scenario, character_id);
+    let m = ts::take_shared_by_id<Manifest>(scenario, proof);
+    let character_cap = ts::take_from_sender<AccessCap>(scenario);
+    let acl = take_acl(scenario);
+    let held = ts::take_immutable_by_id<Variant>(scenario, fuel);
+    let clock = clock::create_for_testing(scenario.ctx());
+
+    let mut req = e.interact(string::utf8(b"member_withdraw"), scenario.ctx());
+    let item = inventory::withdraw(&mut e, &mut req, held.key(), qty, scenario.ctx());
+    grid_load::assert_online(&mut e, &mut req, &clock);
+    access::resolve(&e, &mut req);
+    m.verify_character(&mut req, &character, &character_cap);
+    e.complete_request(req);
+
+    let mut req = e.interact(string::utf8(b"deposit_fuel"), scenario.ctx());
+    inventory::deposit_fuel_item(&mut e, &mut req, item, &held, FUEL_BAY_ID, &clock);
+    access::resolve(&e, &mut req);
+    m.verify_character(&mut req, &character, &character_cap);
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+    e.complete_request(req);
+
+    clock.destroy_for_testing();
+    ts::return_immutable(held);
+    ts::return_to_sender(scenario, character_cap);
+    ts::return_shared(acl);
+    ts::return_shared(m);
+    ts::return_shared(character);
+    ts::return_shared(e);
+}
+
+#[test]
+fun main_manifest_member_burns_fuel_item() {
+    let mut scenario = ts::begin(ADMIN);
+    let (e_id, fuel, members_id, character_id) = member_unit(&mut scenario);
+    member_burns_fuel(&mut scenario, e_id, fuel, members_id, character_id, 3 * grid_scenario::kg());
+
+    let deposited = event::events_by_type<inventory::FuelItemDeposited>();
+    assert!(deposited.length() == 1);
+    let (_, key, quantity, entity_id, fuel_bay_id) = deposited[0].fuel_item_deposited_fields();
+    assert!(quantity == 3 * grid_scenario::kg());
+    assert!(entity_id == e_id && fuel_bay_id == FUEL_BAY_ID);
+
+    ts::next_tx(&mut scenario, PLAYER);
+    let e = ts::take_shared_by_id<Entity>(&scenario, e_id);
+    assert!(inventory::balance_of(&e, MODULE_ID, key) == 2 * grid_scenario::kg());
+    ts::return_shared(e);
+    scenario.end();
+}
+
+/// A `Refuel` rule naming another manifest beats the main one: the member can
+/// take the fuel out (`CargoOut` still follows the main manifest) but not burn it.
+#[test, expected_failure(abort_code = manifest::EWrongManifest)]
+fun refuel_rule_stops_main_member_burning_fuel_item() {
+    let mut scenario = ts::begin(ADMIN);
+    let (e_id, fuel, members_id, character_id) = member_unit(&mut scenario);
+    let haulers_id = owner_manifest(&mut scenario, b"haulers", vector[]);
+    ts::next_tx(&mut scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, e_id);
+    let cap = ts::take_from_sender<AccessCap>(&scenario);
+    let m = ts::take_shared_by_id<Manifest>(&scenario, haulers_id);
+    let manifest_cap = ts::take_from_sender_by_id<ManifestCap>(&scenario, m.cap_id());
+    let mut req = access::set_list_rule<Refuel>(
+        &mut e,
+        option::none(),
+        &m,
+        &manifest_cap,
+        scenario.ctx(),
+    );
+    e.verify_owner(&mut req, &cap);
+    e.complete_request(req);
+    ts::return_to_sender(&scenario, manifest_cap);
+    ts::return_to_sender(&scenario, cap);
+    ts::return_shared(m);
+    ts::return_shared(e);
+
+    member_burns_fuel(&mut scenario, e_id, fuel, members_id, character_id, 3 * grid_scenario::kg());
     abort
 }
 
