@@ -254,6 +254,9 @@ public struct GridSnapshot has copy, drop, store {
     modules: VecMap<u64, ModuleView>,
     /// Every installed Generator, by component id.
     generators: VecMap<u64, GeneratorView>,
+    /// The exact fuel of every uninstalled bay, by component id, as stored:
+    /// stashed fuel never burns. See `stashed_fuel`.
+    stashed: VecMap<u64, Fuel>,
 }
 
 /// Marker for the owner's grid operations: `set_power_grid`, `set_generator`,
@@ -795,6 +798,7 @@ public fun projected_snapshot(entity: &Entity, clock: &Clock): GridSnapshot {
         bays,
         modules,
         generators,
+        stashed: grid.stashed,
     }
 }
 
@@ -824,6 +828,10 @@ public fun snapshot_modules(snapshot: &GridSnapshot): &VecMap<u64, ModuleView> {
 
 public fun snapshot_generators(snapshot: &GridSnapshot): &VecMap<u64, GeneratorView> {
     &snapshot.generators
+}
+
+public fun snapshot_stashed(snapshot: &GridSnapshot): &VecMap<u64, Fuel> {
+    &snapshot.stashed
 }
 
 public fun module_view_state(view: &ModuleView): ModuleState {
