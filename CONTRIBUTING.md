@@ -20,7 +20,7 @@ When requesting a new feature, include as many details as you can, especially ar
 
 ## Submitting a pull request
 
-If you would like to contribute code or documentation you may do so by forking the repository and submitting a pull request.
+If you would like to contribute code or documentation you may do so by forking the repository and submitting a pull request. Branch off `main` and target `main`; see [docs/releasing.md](docs/releasing.md).
 
 Make sure to run linter and tests to make sure your pull request is good before submitting it.
 
