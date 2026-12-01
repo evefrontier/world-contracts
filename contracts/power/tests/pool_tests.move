@@ -447,6 +447,7 @@ fun assert_snapshot_matches_the_views(scenario: &mut ts::Scenario, entity_id: ID
     let snapshot = power_grid::projected_snapshot(&entity, clock);
 
     assert!(snapshot.snapshot_on() == power_grid::projected_on(&entity, clock));
+    assert!(snapshot.snapshot_stashed() == power_grid::power_grid(&entity).stashed());
     let (capacity, used, _) = power_grid::projected_status(&entity, clock);
     assert!(snapshot.snapshot_capacity_mw() == capacity);
     assert!(snapshot.snapshot_used_mw() == used);

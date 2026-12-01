@@ -210,6 +210,7 @@ describe('power snapshot (localnet)', () => {
 
     expect(snapshot.pools).toEqual(parseProjectedPools(poolsBytes[0]))
     expect(snapshot.bays).toEqual(parseProjectedBays(baysBytes[0]))
+    expect(snapshot.stashed).toEqual([])
     expect(snapshot.on).toBe(true)
     expect(snapshot.capacityMw).toBe(BigInt(bcs.u64().parse(statusBytes[0])))
     expect(snapshot.usedMw).toBe(BigInt(bcs.u64().parse(statusBytes[1])))

@@ -1038,7 +1038,17 @@ const SnapshotBcs = bcs.struct('GridSnapshot', {
       bcs.struct('Entry', { key: bcs.u64(), value: GeneratorViewBcs }),
     ),
   }),
+  stashed: bcs.struct('VecMap', {
+    contents: bcs.vector(
+      bcs.struct('Entry', { key: bcs.u64(), value: FuelBcs }),
+    ),
+  }),
 })
+
+/** The fuel of an uninstalled bay, as stored: stashed fuel never burns. */
+export interface StashedBay extends FuelAmount {
+  fuelBayId: bigint
+}
 
 /** A connected module now: its spec, the owner's intent, its draw now and its status. */
 export interface ModuleSnapshot {
@@ -1081,6 +1091,8 @@ export interface ProjectedSnapshot {
   bays: ProjectedBay[]
   modules: ModuleSnapshot[]
   generators: GeneratorSnapshot[]
+  /** The fuel of every uninstalled bay. */
+  stashed: StashedBay[]
 }
 
 /** Decode the BCS return value of `projectedSnapshot`. */
@@ -1115,6 +1127,10 @@ export function parseProjectedSnapshot(bytes: Uint8Array): ProjectedSnapshot {
       online: value.state.online,
       status: toPowerStatus(value.status),
       outputMw: BigInt(value.output_mw),
+    })),
+    stashed: snapshot.stashed.contents.map(({ key, value }) => ({
+      fuelBayId: BigInt(key),
+      ...fuelAmount(value),
     })),
   }
 }
