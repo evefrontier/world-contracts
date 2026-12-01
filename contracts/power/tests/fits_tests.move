@@ -20,7 +20,7 @@ use power::{
         power_up,
         set_desired,
         set_priority,
-        setup_entity
+        setup_entity,
     },
     power_grid
 };

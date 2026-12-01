@@ -49,7 +49,7 @@ use power::{
         thermal,
         stashed_fuel,
         uninstall_fuel,
-        volatility
+        volatility,
     },
     power_grid
 };
@@ -229,6 +229,42 @@ fun uninstall_stashes_the_bays_exact_fuel() {
     assert!(fuel.quantity() == 7 * kg() && fuel.impulse() == 25_000_000_000);
     assert!(fuel.containment_burden() == 4_000_000_000 && fuel.volatility() == 600_000_000);
     assert!(settled_fuel(&mut scenario, entity_id) == starting_fuel());
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// The snapshot reads every stash as stored, by bay, and the uninstalled bay is no longer among its
+/// bays.
+#[test]
+fun snapshot_reads_the_stashes() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
+    install_fuel(&mut scenario, entity_id, FUEL_B, BAY_B_CAPACITY, &clock);
+    deposit_fuel_into(
+        &mut scenario,
+        entity_id,
+        FUEL_B,
+        7,
+        25_000_000_000,
+        4_000_000_000,
+        600_000_000,
+        &clock,
+    );
+
+    uninstall_fuel(&mut scenario, entity_id, FUEL_B, &clock);
+
+    ts::next_tx(&mut scenario, owner());
+    let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+    let snapshot = power_grid::projected_snapshot(&entity, &clock);
+    let bay = FUEL_B;
+    assert!(snapshot.snapshot_stashed().length() == 1);
+    let stash = power_grid::stashed_fuel(&entity, bay).destroy_some();
+    assert!(snapshot.snapshot_stashed()[&bay] == stash);
+    assert!(!snapshot.snapshot_bays().contains(&bay));
+    ts::return_shared(entity);
 
     clock.destroy_for_testing();
     scenario.end();

@@ -216,6 +216,7 @@ export {
   projectedPools,
   projectedSnapshot,
   projectedStatus,
+  type StashedBay,
   setDesiredState,
   setFuelBay,
   setGenerator,

@@ -199,7 +199,8 @@ There is no run-out event on chain; off chain services computes run-out from the
 
 - `projected_snapshot`: the whole grid now in one read, from one projection:
   whether it is on, capacity and use, every pool, bay, module
-  (state, status, draw) and Generator (state, status, output). Each view below
+  (state, status, draw) and Generator (state, status, output), and the stashed
+  fuel of every uninstalled bay. Each view below
   runs the projection again, so reading them one by one costs one projection
   each.
 - `projected_fuel`, `projected_bays`: fuel now, in total and per bay.

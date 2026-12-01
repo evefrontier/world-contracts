@@ -14,7 +14,7 @@ use power::{
         set_generator,
         set_generator_fuel_type,
         setup_entity,
-        temp_action
+        temp_action,
     },
     power_grid
 };

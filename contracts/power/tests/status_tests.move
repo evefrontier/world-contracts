@@ -21,7 +21,7 @@ use power::{
         set_fuel_bay,
         set_generator,
         setup_entity,
-        volatility
+        volatility,
     },
     power_grid::{Self, PowerStatus}
 };

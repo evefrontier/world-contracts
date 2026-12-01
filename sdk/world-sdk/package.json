@@ -37,7 +37,7 @@
         "transfer:eve": "tsx scripts/transfer-eve.ts"
     },
     "peerDependencies": {
-        "@mysten/sui": "^2.0.0"
+        "@mysten/sui": "^3.0.1"
     },
     "dependencies": {
         "@noble/hashes": "catalog:"

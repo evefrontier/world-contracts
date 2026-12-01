@@ -35,7 +35,7 @@ use power::{
         containment_rating,
         stashed_fuel,
         stored_draw,
-        volatility
+        volatility,
     },
     power_grid
 };
