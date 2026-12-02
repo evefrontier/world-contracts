@@ -102,6 +102,20 @@ ensure_client_env() {
     sui client switch --env "$env" >/dev/null
 }
 
+# Hex chain id of the active client env (e.g. 4c78adac). Newer CLIs print
+# "Base58: …" and "Hex: …" lines; older ones print the hex alone.
+chain_id() {
+    local out id
+    out=$(sui client chain-identifier) || return 1
+    id=$(awk '/^Hex:/ { print $2; exit }' <<<"$out")
+    [[ -n "$id" ]] || id=$(tr -d '[:space:]' <<<"$out")
+    [[ "$id" =~ ^[0-9a-f]{8}$ ]] || {
+        echo "ERROR: unexpected chain id from 'sui client chain-identifier': $out" >&2
+        return 1
+    }
+    echo "$id"
+}
+
 # Start logging to deployments/$env/deploy.log. Call after get_env and mkdir.
 start_logging() {
     local env=$1
