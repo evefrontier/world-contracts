@@ -3,7 +3,7 @@
 # lineage can be published (sui refuses to re-publish an existing entry). Use only
 # when intentionally starting a new lineage — it orphans the prior on-chain package
 # and requires a new MVR set_network.
-# Usage: ./scripts/reset-published.sh <dev|test|uat|live> [pkg...]
+# Usage: ./scripts/reset-published.sh <dev|test|uat|ptu|live> [pkg...]
 source "$(dirname "$0")/lib.sh"
 
 setup

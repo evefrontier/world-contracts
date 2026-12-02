@@ -23,7 +23,7 @@ release image and localnet snapshot image are pushed to GHCR.
 | Tag | Use | Image tags pushed |
 |---|---|---|
 | `dev-vX.Y.Z` | dev builds | `dev-vX.Y.Z` only |
-| `vX.Y.Z` | stable releases (test, uat, live) | `X.Y.Z`, `X.Y`, `X`, `latest` |
+| `vX.Y.Z` | stable releases (test, uat, ptu, live) | `X.Y.Z`, `X.Y`, `X`, `latest` |
 
 ```bash
 git fetch --tags origin
@@ -43,7 +43,7 @@ Run them **from `main`**.
 | Input | Meaning |
 |---|---|
 | `image_tag` | The released image to deploy, e.g. `dev-v1.2.0`, or `1.2.0` for stable tag `v1.2.0` (stable images drop the `v`) |
-| `env` | `dev`, `test`, `uat` or `live` (`live` is mainnet; the rest are testnet) |
+| `env` | `dev`, `test`, `uat`, `ptu` or `live` (`live` is mainnet; the rest are testnet) |
 | `mode` | `upgrade`: new version of the existing packages. `deploy`: fresh publish plus MVR `set_network` |
 | `version` | On-chain package version the MVR git metadata is recorded for (`1` after a fresh publish, then `2`, `3`, … per upgrade) |
 
@@ -54,6 +54,7 @@ Each GitHub environment holds its own keys and rules:
 | `dev` | none | `main` |
 | `test` | none | `main` |
 | `uat` | `smart-contract-services` | `main` |
+| `ptu` | `smart-contract-services` | `main` |
 | `live` | `smart-contract-services`, not the person who started it | `main` |
 | `suins` | `smart-contract-services`, not the person who started it | `main` |
 
@@ -65,7 +66,7 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 
 - **Dev:** merge PRs → tag `dev-vX.Y.Z` → Release → Deploy World (`env: dev`, `mode: upgrade`) →
   merge the records PR.
-- **Stable:** tag `vX.Y.Z` → Release → Deploy World (`image_tag: X.Y.Z`) to `test`, then `uat`,
+- **Stable:** tag `vX.Y.Z` → Release → Deploy World (`image_tag: X.Y.Z`) to `test`, then `uat` and `ptu`,
   then `live`, approving each → merge each records PR.
 - **Currency:** same, with **Deploy Currency**. Its `mode` defaults to `deploy`; use `upgrade` for an
   existing currency package.
@@ -73,10 +74,10 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 ### First deploy to an environment
 
 `upgrade` needs the environment in each `contracts/*/Published.toml`; today only `dev` is recorded,
-so the first v1 deploy to `test`, `uat` or `live` must use `mode: deploy`, `version: 1`.
+so the first v1 deploy to `test`, `uat`, `ptu` or `live` must use `mode: deploy`, `version: 1`.
 
 `deploy` checks that `deployments/<env>/world.json` has an MVR `appCap` for every world package.
-`test`, `uat` and `live` lack them for `creation`, `variant`, `power`, `generic_module` and
+`ptu` has none yet; `test`, `uat` and `live` lack them for `creation`, `variant`, `power`, `generic_module` and
 `killmail`. Before the first deploy, register each missing one (once, by hand, with the
 `@evefrontier` mainnet key active) and merge the updated `world.json` into `main`:
 

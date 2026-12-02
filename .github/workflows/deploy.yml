@@ -14,7 +14,7 @@ on:
       env:
         description: Target environment
         type: choice
-        options: [dev, test, uat, live]
+        options: [dev, test, uat, ptu, live]
         required: true
       mode:
         description: deploy (new publish + MVR set_network) or upgrade (existing lineage, target network only)
@@ -61,7 +61,7 @@ jobs:
           image="${REGISTRY}/${{ github.repository_owner }}/${IMAGE_NAME}:${IMAGE_TAG}"
           echo "image=${image,,}" >> "$GITHUB_OUTPUT"
           case "${{ inputs.env }}" in
-            dev|test|uat) echo "net=testnet" >> "$GITHUB_OUTPUT" ;;
+            dev|test|uat|ptu) echo "net=testnet" >> "$GITHUB_OUTPUT" ;;
             live)         echo "net=mainnet" >> "$GITHUB_OUTPUT" ;;
           esac
 
