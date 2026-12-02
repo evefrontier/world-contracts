@@ -5,7 +5,8 @@ ARG PNPM_VERSION=12.10.1
 
 # sui-tools is Debian 11. debian-security 404s rotated debs and nodesource
 # needs gnupg from that repo. Install jq/curl from main; Node from nodejs.org
-# at the exact version in .nvmrc, checked against SHASUMS256.txt.
+# at the exact version in .nvmrc, checked against SHASUMS256.txt. Node 26+
+# Linux binaries link against libatomic.so.1, which the image lacks.
 #
 # mysten/sui-tools only publishes an amd64 image, so this stage's base
 # content is always amd64 regardless of the requested --platform.
@@ -13,7 +14,7 @@ COPY .nvmrc /tmp/.nvmrc
 RUN NODE_VERSION="$(tr -d '[:space:]' < /tmp/.nvmrc)" \
     && find /etc/apt -name '*.list' -exec sed -i '/security/s/^/#/' {} + \
     && apt-get update \
-    && apt-get install -y --no-install-recommends jq curl \
+    && apt-get install -y --no-install-recommends jq curl libatomic1 \
     && node_tar="node-v${NODE_VERSION}-linux-x64.tar.gz" \
     && node_url="https://nodejs.org/dist/v${NODE_VERSION}" \
     && cd /tmp \
