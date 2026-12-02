@@ -128,11 +128,6 @@ start_logging() {
     exec 1> >(tee -a "$LOG") 2>&1
 }
 
-# Hex chain id of the active env (the plain CLI output also has a Base58 line).
-chain_id() {
-    sui client chain-identifier --json | jq -r .hex
-}
-
 kms_signer() {
     "$REPO_ROOT/node_modules/.bin/tsx" "$REPO_ROOT/ts-scripts/kms-signer.ts" "$@"
 }
