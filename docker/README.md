@@ -21,8 +21,7 @@ package ids, shared objects) the SDK and downstream read.
 The localnet uses a [deterministic genesis](genesis/): accounts in
 [`genesis/accounts.json`](genesis/accounts.json) (`ADMIN`, `SPONSOR`,
 `PLAYER_A/B/C`, `EXCHANGE`) funded at genesis (owned gas + address balance),
-identical every run. After currency deploy the deployer EVE allocation (10M) is
-transferred to `EXCHANGE` for snapshot / economy downstream. Deploy whitelists
+identical every run. Deploy whitelists
 `SPONSOR` on the AdminACL via `SPONSOR_ADDRESSES`.
 
 ## Integration tests
@@ -33,8 +32,7 @@ docker run --rm -v "$(pwd):/app" -w /app -e CI=true world-integration test
 ```
 
 Brings up the localnet, deploys world packages (`core`, `character`, `metadata`, `power`, `inventory`),
-then `currency` (EVE) via a separate deploy script, runs the SDK integration
-suite. Pass no argument instead of `test` to just leave the node running.
+and runs the SDK integration suite. Pass no argument instead of `test` to just leave the node running.
 
 ## Snapshot image
 
@@ -43,8 +41,10 @@ docker compose -f docker/docker-compose-snapshot-image.yml up
 ```
 
 Runs a pre-baked chain (with Postgres for indexer + GraphQL) without deploying
-anything. `world.json`, `accounts.json`, and `test-resources.json` are copied to
-the host at `deployments/localnet-snapshot/`. Ports: `9000` RPC · `9123` faucet ·
+anything. The chain has the world packages only; for EVE, deploy it from
+[eve-currency-contracts](https://github.com/evefrontier/eve-currency-contracts)
+(`./scripts/deploy.sh localnet` against the running node). `world.json`, `accounts.json`, and
+`test-resources.json` are copied to the host at `deployments/localnet-snapshot/`. Ports: `9000` RPC · `9123` faucet ·
 `9125` GraphQL. Bake one per-arch, then join, with
 [`../scripts/bake-snapshot-image.sh`](../scripts/bake-snapshot-image.sh):
 `bake <amd64|arm64>` builds and pushes that arch's image, `join` combines the
@@ -53,7 +53,7 @@ pushed arches into one multi-arch manifest.
 `accounts.json` is [`genesis/accounts.json`](genesis/accounts.json) copied out at
 bake time: the `role`, `address` and bech32 `privateKey` (`suiprivkey1…`, what
 `Ed25519Keypair.fromSecretKey` takes) of every account, so downstream consumers
-can sign as `ADMIN`, `SPONSOR`, players, or read `EXCHANGE`’s EVE balance. These
+can sign as `ADMIN`, `SPONSOR` or players. These
 private keys are committed on purpose and are therefore public — never use these
 accounts on a real network or fund them with real assets.
 

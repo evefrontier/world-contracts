@@ -36,9 +36,10 @@ Wait for the **Release** run for that tag to go green before deploying.
 
 ## Deploying
 
-Deploys are manual: **Actions → Deploy World** ([`deploy.yml`](../.github/workflows/deploy.yml))
-or **Deploy Currency** ([`deploy-currency.yml`](../.github/workflows/deploy-currency.yml)).
-Run them **from `main`**.
+Deploys are manual: **Actions → Deploy World** ([`deploy.yml`](../.github/workflows/deploy.yml)).
+Run it **from `main`**. The EVE currency is released and deployed from
+[eve-currency-contracts](https://github.com/evefrontier/eve-currency-contracts), which also holds
+its per-env records.
 
 | Input | Meaning |
 |---|---|
@@ -67,8 +68,6 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
   merge the records PR.
 - **Stable:** tag `vX.Y.Z` → Release → Deploy World (`image_tag: X.Y.Z`) to `test`, then `uat`,
   then `live`, approving each → merge each records PR.
-- **Currency:** same, with **Deploy Currency**. Its `mode` defaults to `deploy`; use `upgrade` for an
-  existing currency package.
 
 ### First deploy to an environment
 

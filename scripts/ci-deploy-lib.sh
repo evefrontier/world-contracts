@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared helpers for ci-deploy.sh / ci-deploy-currency.sh (sourced, not executed).
+# Shared helpers for ci-deploy.sh (sourced, not executed).
 
 # Run a step, or just print it under DRY_RUN=1.
 run() {

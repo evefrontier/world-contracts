@@ -32,9 +32,7 @@
         "seed:characters": "tsx scripts/seed-characters.ts",
         "seed:storage-units": "tsx scripts/seed-storage-units.ts",
         "seed:power-grids": "tsx scripts/seed-power-grids.ts",
-        "configure:admins": "tsx scripts/configure-admins.ts",
-        "finalize:eve": "tsx scripts/finalize-eve-currency.ts",
-        "transfer:eve": "tsx scripts/transfer-eve.ts"
+        "configure:admins": "tsx scripts/configure-admins.ts"
     },
     "peerDependencies": {
         "@mysten/sui": "^3.0.1"

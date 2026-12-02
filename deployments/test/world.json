@@ -99,9 +99,6 @@
       "name": "@evefrontier/world-metadata-test",
       "packageInfo": "0xa04ece8696696af5db485a75fc940e1b3bc09229591b8422a38e89aeea6cd16c"
     },
-    "currency": {
-      "appCap": "0x91c8bc89aad1928073c0655d569c66cb1d8374483ef93b254b6436a7f0bdbc16"
-    },
     "creation": {
       "appCap": "0x92d1d81df2340b06a1e45de1f0eaa22b14f0dad877eb8b3b63a8d7f8eae0567e",
       "name": "@evefrontier/world-creation-test",

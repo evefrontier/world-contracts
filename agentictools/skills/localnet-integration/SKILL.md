@@ -43,7 +43,7 @@ funded at genesis, identical every run. `host-test` exports `SUI_PRIVATE_KEY` /
 ## When it fails
 
 1. Read the `[integration]` log lines — they name the failing step (genesis, RPC wait,
-  send-funds, `deploy-world.sh`, `deploy-currency.sh`, `seed-world.sh`, tests).
+  send-funds, `deploy-world.sh`, `seed-world.sh`, tests).
 2. Move abort codes: the abort message names the error constant (`#[error]` consts).
 3. Node never ready / genesis error after a Sui bump: `SUI_VERSION` in both Dockerfiles must
   match `protocol_version` in `docker/genesis/genesis-config.yaml` (see `docker/README.md`).
