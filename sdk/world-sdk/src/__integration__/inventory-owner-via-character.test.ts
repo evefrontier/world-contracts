@@ -153,7 +153,7 @@ describe('inventory owner-access via Character', () => {
 
       const bridgeRequest = interact(runTx, config, su, 'bridge_in')
       verifyOwner(runTx, config, su, bridgeRequest, suCap)
-      gameItemToChain(runTx, config, su, bridgeRequest, {
+      gameItemToChain(runTx, config, su, bridgeRequest, suCap, {
         variant,
         quantity: 100n,
       })
@@ -161,7 +161,7 @@ describe('inventory owner-access via Character', () => {
 
       const withdrawRequest = interact(runTx, config, su, 'withdraw')
       verifyOwner(runTx, config, su, withdrawRequest, suCap)
-      const item = withdraw(runTx, config, su, withdrawRequest, {
+      const item = withdraw(runTx, config, su, withdrawRequest, suCap, {
         key: itemKey,
         quantity: 30n,
       })
@@ -169,7 +169,7 @@ describe('inventory owner-access via Character', () => {
 
       const depositRequest = interact(runTx, config, su, 'deposit')
       verifyOwner(runTx, config, su, depositRequest, suCap)
-      deposit(runTx, config, su, depositRequest, item)
+      deposit(runTx, config, su, depositRequest, suCap, item)
       completeRequest(runTx, config, su, depositRequest)
 
       returnAccess(runTx, config, character, suCap, receipt)

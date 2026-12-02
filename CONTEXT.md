@@ -97,6 +97,15 @@ These five are the load-bearing nouns of v1. All live in [`contracts/core/source
   Maps an in-game ID to exactly one on-chain object.
 - **ObjectRegistry** — shared object that derives and tracks Entity object IDs, guaranteeing one
   on-chain object per `EntityKey` ([`object_registry.move`](contracts/core/sources/object_registry.move)).
+- **Policy** — who besides the owner may act on an Entity: main manifest, per-permission and
+  per-action rules, the open switch, and ownership status (Owned / Released / Abandoned).
+  `entity::new` adds one to every Entity ([`policy.move`](contracts/core/sources/policy.move)).
+  See [ADR 0007](docs/adr/0007-access-control.md).
+- **Permission** — a type naming a kind of action (`SwitchGrid`, `CargoIn`, …). A handler pushes
+  `access::requirement<P>()`; the owner meets it with `access::verify_owner`, anyone else with
+  `access::resolve`, which swaps in the policy's rule ([`access.move`](contracts/core/sources/access.move)).
+- **Manifest** — a shared list of character ids, edited by whoever holds its `ManifestCap`. One
+  manifest can serve many Creations ([`manifest.move`](contracts/core/sources/manifest.move)).
 - **Proof** — server-signed bytes: a signed proof (server, sender, kind, deadline) plus a
   use-case payload. `core::proof` checks the signed proof; the module that owns the payload type
   decodes it, keeping the result in the transaction scratchpad so components can check it during the same transaction.

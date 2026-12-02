@@ -2,18 +2,19 @@
 module inventory::inventory_tests;
 
 use core::{
+    access,
     access_cap::{Self, AccessCap},
     action,
     admin_service::{Self, AdminACL},
     entity::{Self, Entity},
+    manifest::{Self, Manifest, ManifestCap},
     object_registry::ObjectRegistry,
     request::{Self, Request},
     requirement::{Self, Requirement},
     test_helpers::{claim, setup, take_acl, take_registry, tenant}
 };
-use creation::layout;
 use inventory::{inventory, item::{Self, Item}};
-use power::{grid_fuel, grid_generator, grid_load, grid_scenario, power_grid};
+use power::{grid_fuel::{Self, Refuel}, grid_generator, grid_load, grid_scenario, power_grid};
 use std::string::{Self, String};
 use sui::{bcs, clock::{Self, Clock}, event, test_scenario as ts};
 use variant::variant::{Self, Variant, VariantKey, VariantRegistry};
@@ -32,10 +33,6 @@ const TYPE_ID: u64 = 1;
 const DRAW: u64 = 1_000_000_000;
 const GENERATOR_ID: u64 = 0x71;
 const FUEL_BAY_ID: u64 = 0x72;
-const COMMAND_MODULE_ID: u64 = 0x73;
-
-/// Stand-in Command Module the Shell sits in.
-public struct CommandModule has store {}
 
 fun unit_name(): String { string::utf8(b"SU-01") }
 
@@ -115,8 +112,7 @@ fun build_entity_with_inventory(
     e
 }
 
-/// Install the power grid on `e` if it is not there yet, with a Shell aboard so
-/// it can be switched on. Admin-only.
+/// Install the power grid on `e` if it is not there yet. Admin-only.
 fun install_grid(scenario: &mut ts::Scenario, e: &mut Entity, acl: &AdminACL) {
     if (e.has_component(power_grid::component_id())) return;
     let clock = clock::create_for_testing(scenario.ctx());
@@ -124,17 +120,6 @@ fun install_grid(scenario: &mut ts::Scenario, e: &mut Entity, acl: &AdminACL) {
     admin_service::verify_admin(&mut req, acl, scenario.ctx());
     e.complete_request(req);
     clock.destroy_for_testing();
-    let mut req = e.install(
-        COMMAND_MODULE_ID,
-        option::none(),
-        CommandModule {},
-        1,
-        internal::permit<CommandModule>(),
-        scenario.ctx(),
-    );
-    admin_service::verify_admin(&mut req, acl, scenario.ctx());
-    e.complete_request(req);
-    layout::install_with_shell_for_testing(e, acl, COMMAND_MODULE_ID, scenario.ctx());
 }
 
 /// Install the grid if needed, then the Inventory under `component_id`, connected
@@ -321,6 +306,7 @@ fun bridge_in_record(
     admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
     let clock = clock::create_for_testing(scenario.ctx());
     grid_load::assert_online(&mut e, &mut req, &clock);
+    access::verify_owner(&e, &mut req, &cap);
     clock.destroy_for_testing();
     e.complete_request(req);
     ts::return_to_sender(scenario, cap);
@@ -347,6 +333,7 @@ fun bridge_out(
     admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
     let clock = clock::create_for_testing(scenario.ctx());
     grid_load::assert_online(&mut e, &mut req, &clock);
+    access::verify_owner(&e, &mut req, &cap);
     clock.destroy_for_testing();
     e.complete_request(req);
     ts::return_to_sender(scenario, cap);
@@ -398,6 +385,7 @@ fun deposit(
     inventory::deposit(e, &mut req, item);
     let clock = clock::create_for_testing(scenario.ctx());
     grid_load::assert_online(e, &mut req, &clock);
+    access::verify_owner(e, &mut req, cap);
     clock.destroy_for_testing();
     e.complete_request(req);
 }
@@ -415,6 +403,7 @@ fun withdraw(
     let item = inventory::withdraw(e, &mut req, key_of(type_id), qty, scenario.ctx());
     let clock = clock::create_for_testing(scenario.ctx());
     grid_load::assert_online(e, &mut req, &clock);
+    access::verify_owner(e, &mut req, cap);
     clock.destroy_for_testing();
     e.complete_request(req);
     item
@@ -432,6 +421,7 @@ fun deposit_batch(
     inventory::deposit_batch(e, &mut req, items);
     let clock = clock::create_for_testing(scenario.ctx());
     grid_load::assert_online(e, &mut req, &clock);
+    access::verify_owner(e, &mut req, cap);
     clock.destroy_for_testing();
     e.complete_request(req);
 }
@@ -450,6 +440,7 @@ fun withdraw_batch(
     let items = inventory::withdraw_batch(e, &mut req, keys, quantities, scenario.ctx());
     let clock = clock::create_for_testing(scenario.ctx());
     grid_load::assert_online(e, &mut req, &clock);
+    access::verify_owner(e, &mut req, cap);
     clock.destroy_for_testing();
     e.complete_request(req);
     items
@@ -536,7 +527,7 @@ fun power_inventory(scenario: &mut ts::Scenario, entity_id: ID, owner: address) 
         &clock,
     );
     ts::return_immutable(fuel);
-    entity.verify_owner(&mut req, &cap);
+    access::verify_owner(&entity, &mut req, &cap);
     admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     clock.destroy_for_testing();
@@ -579,9 +570,40 @@ fun set_desired(scenario: &mut ts::Scenario, entity_id: ID, owner: address, onli
     let clock = clock::create_for_testing(scenario.ctx());
     let mut req = entity.interact(string::utf8(b"operate_grid"), scenario.ctx());
     grid_load::set_desired_state(&mut entity, &mut req, MODULE_ID, online, &clock);
-    entity.verify_owner(&mut req, &cap);
+    access::verify_owner(&entity, &mut req, &cap);
     entity.complete_request(req);
     clock.destroy_for_testing();
+    ts::return_to_sender(scenario, cap);
+    ts::return_shared(entity);
+}
+
+/// `owner` lets anyone move cargo through action `name` (a vending swap).
+fun share_cargo_action(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    owner: address,
+    name: vector<u8>,
+) {
+    ts::next_tx(scenario, owner);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let cap = ts::take_from_sender<AccessCap>(scenario);
+    let action_name = option::some(string::utf8(name));
+    let mut req = access::set_rule<inventory::CargoIn>(
+        &mut entity,
+        action_name,
+        vector[],
+        scenario.ctx(),
+    );
+    entity.verify_owner(&mut req, &cap);
+    entity.complete_request(req);
+    let mut req = access::set_rule<inventory::CargoOut>(
+        &mut entity,
+        action_name,
+        vector[],
+        scenario.ctx(),
+    );
+    entity.verify_owner(&mut req, &cap);
+    entity.complete_request(req);
     ts::return_to_sender(scenario, cap);
     ts::return_shared(entity);
 }
@@ -599,7 +621,7 @@ macro fun run_operate_grid(
     let clock = clock::create_for_testing(scenario.ctx());
     let mut req = entity.interact(string::utf8(b"operate_grid"), scenario.ctx());
     $handler(&mut entity, &mut req, &clock);
-    entity.verify_owner(&mut req, &cap);
+    access::verify_owner(&entity, &mut req, &cap);
     entity.complete_request(req);
     clock.destroy_for_testing();
     ts::return_to_sender(scenario, cap);
@@ -938,6 +960,7 @@ fun swap_moves_items_between_two_entities() {
             ),
         ]),
     );
+    share_cargo_action(&mut scenario, entity_a_id, player_a, b"swap");
 
     // Admin bridges a FUEL onto entity_b. The call needs the entity cap and an admin.
     bridge_in(&mut scenario, entity_b_id, player_b, b"bridge_in", FUEL, 1, VOL);
@@ -956,8 +979,10 @@ fun swap_moves_items_between_two_entities() {
     let clock = clock::create_for_testing(scenario.ctx());
     inventory::deposit(&mut entity_a, &mut req, fuel);
     grid_load::assert_online(&mut entity_a, &mut req, &clock);
+    access::resolve(&entity_a, &mut req);
     let lens = inventory::withdraw(&mut entity_a, &mut req, key_of(LENS), 1, scenario.ctx());
     grid_load::assert_online(&mut entity_a, &mut req, &clock);
+    access::resolve(&entity_a, &mut req);
     clock.destroy_for_testing();
     entity_a.complete_request(req);
 
@@ -1914,6 +1939,7 @@ fun swap_batch_withdraw_cannot_exceed_payment() {
             ),
         ]),
     );
+    share_cargo_action(&mut scenario, entity_a_id, OWNER, b"swap");
     bridge_in(&mut scenario, entity_b_id, PLAYER, b"bridge_in", FUEL, 1, VOL);
 
     dock_at(&mut scenario, entity_a_id, entity_b_id);
@@ -1928,6 +1954,7 @@ fun swap_batch_withdraw_cannot_exceed_payment() {
     let clock = clock::create_for_testing(scenario.ctx());
     inventory::deposit(&mut entity_a, &mut req, fuel);
     grid_load::assert_online(&mut entity_a, &mut req, &clock);
+    access::resolve(&entity_a, &mut req);
     let _lens = inventory::withdraw_batch(
         &mut entity_a,
         &mut req,
@@ -2137,11 +2164,12 @@ fun burn_fuel(
     e.verify_owner(&mut req, &cap);
     let item = inventory::withdraw(&mut e, &mut req, held.key(), qty, scenario.ctx());
     grid_load::assert_online(&mut e, &mut req, &clock);
+    access::verify_owner(&e, &mut req, &cap);
     e.complete_request(req);
 
     let mut req = e.interact(string::utf8(b"deposit_fuel"), scenario.ctx());
     inventory::deposit_fuel_item(&mut e, &mut req, item, named, FUEL_BAY_ID, &clock);
-    if (owner_signs) e.verify_owner(&mut req, &cap);
+    if (owner_signs) access::verify_owner(&e, &mut req, &cap);
     admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
     e.complete_request(req);
 
@@ -2225,6 +2253,155 @@ fun deposit_fuel_item_without_owner_aborts() {
     let e_id = fuelled_unit(&mut scenario, 5);
     let fuel = default_fuel(&mut scenario);
     burn_fuel(&mut scenario, e_id, fuel, fuel, 3 * grid_scenario::kg(), true, false);
+    abort
+}
+
+// === deposit_fuel_item by a manifest member ===
+
+/// OWNER's fuelled unit with a `member_withdraw` action (no owner cap in it),
+/// PLAYER's character on a "members" manifest that OWNER authors and attaches
+/// as the main one. Returns (unit, fuel, members, character).
+fun member_unit(scenario: &mut ts::Scenario): (ID, ID, ID, ID) {
+    setup(scenario);
+    let e_id = fuelled_unit(scenario, 5);
+    let fuel = default_fuel(scenario);
+    let any = option::none();
+    let withdraw = inventory::withdraw_requirement(MODULE_ID, any, any, any, any);
+    owner_enable(scenario, e_id, OWNER, b"member_withdraw", action::new(vector[withdraw]));
+
+    ts::next_tx(scenario, ADMIN);
+    let mut registry = take_registry(scenario);
+    let acl = take_acl(scenario);
+    let mut character = claim(&mut registry, &acl, 2, scenario.ctx());
+    let mut req = character.mint_access(PLAYER, false, scenario.ctx());
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    character.complete_request(req);
+    let character_id = character.id();
+    character.share();
+    ts::return_shared(acl);
+    ts::return_shared(registry);
+
+    let members_id = owner_manifest(scenario, b"members", vector[character_id]);
+    ts::next_tx(scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(scenario, e_id);
+    let cap = ts::take_from_sender<AccessCap>(scenario);
+    let m = ts::take_shared_by_id<Manifest>(scenario, members_id);
+    let manifest_cap = ts::take_from_sender_by_id<ManifestCap>(scenario, m.cap_id());
+    let mut req = access::attach_manifest(&mut e, &m, &manifest_cap, scenario.ctx());
+    e.verify_owner(&mut req, &cap);
+    e.complete_request(req);
+    ts::return_to_sender(scenario, manifest_cap);
+    ts::return_to_sender(scenario, cap);
+    ts::return_shared(m);
+    ts::return_shared(e);
+    (e_id, fuel, members_id, character_id)
+}
+
+/// OWNER authors manifest `name` listing `characters` and keeps its cap.
+fun owner_manifest(scenario: &mut ts::Scenario, name: vector<u8>, characters: vector<ID>): ID {
+    ts::next_tx(scenario, OWNER);
+    let manifest_cap = manifest::new(string::utf8(name), scenario.ctx());
+    let manifest_id = manifest_cap.manifest_id();
+    transfer::public_transfer(manifest_cap, OWNER);
+    ts::next_tx(scenario, OWNER);
+    let mut m = ts::take_shared_by_id<Manifest>(scenario, manifest_id);
+    let manifest_cap = ts::take_from_sender_by_id<ManifestCap>(scenario, m.cap_id());
+    m.add_characters(&manifest_cap, characters);
+    ts::return_to_sender(scenario, manifest_cap);
+    ts::return_shared(m);
+    manifest_id
+}
+
+/// PLAYER, game-sponsored, takes `qty` of the unit's fuel out (`CargoOut`) and
+/// burns it into the bay (`Refuel`), proving both with their character on
+/// `proof`.
+fun member_burns_fuel(
+    scenario: &mut ts::Scenario,
+    e_id: ID,
+    fuel: ID,
+    proof: ID,
+    character_id: ID,
+    qty: u64,
+) {
+    ensure_admin_sponsors(scenario);
+    next_tx_owner_signs_admin_pays(scenario, PLAYER);
+    let mut e = ts::take_shared_by_id<Entity>(scenario, e_id);
+    let character = ts::take_shared_by_id<Entity>(scenario, character_id);
+    let m = ts::take_shared_by_id<Manifest>(scenario, proof);
+    let character_cap = ts::take_from_sender<AccessCap>(scenario);
+    let acl = take_acl(scenario);
+    let held = ts::take_immutable_by_id<Variant>(scenario, fuel);
+    let clock = clock::create_for_testing(scenario.ctx());
+
+    let mut req = e.interact(string::utf8(b"member_withdraw"), scenario.ctx());
+    let item = inventory::withdraw(&mut e, &mut req, held.key(), qty, scenario.ctx());
+    grid_load::assert_online(&mut e, &mut req, &clock);
+    access::resolve(&e, &mut req);
+    m.verify_character(&mut req, &character, &character_cap);
+    e.complete_request(req);
+
+    let mut req = e.interact(string::utf8(b"deposit_fuel"), scenario.ctx());
+    inventory::deposit_fuel_item(&mut e, &mut req, item, &held, FUEL_BAY_ID, &clock);
+    access::resolve(&e, &mut req);
+    m.verify_character(&mut req, &character, &character_cap);
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+    e.complete_request(req);
+
+    clock.destroy_for_testing();
+    ts::return_immutable(held);
+    ts::return_to_sender(scenario, character_cap);
+    ts::return_shared(acl);
+    ts::return_shared(m);
+    ts::return_shared(character);
+    ts::return_shared(e);
+}
+
+#[test]
+fun main_manifest_member_burns_fuel_item() {
+    let mut scenario = ts::begin(ADMIN);
+    let (e_id, fuel, members_id, character_id) = member_unit(&mut scenario);
+    member_burns_fuel(&mut scenario, e_id, fuel, members_id, character_id, 3 * grid_scenario::kg());
+
+    let deposited = event::events_by_type<inventory::FuelItemDeposited>();
+    assert!(deposited.length() == 1);
+    let (_, key, quantity, entity_id, fuel_bay_id) = deposited[0].fuel_item_deposited_fields();
+    assert!(quantity == 3 * grid_scenario::kg());
+    assert!(entity_id == e_id && fuel_bay_id == FUEL_BAY_ID);
+
+    ts::next_tx(&mut scenario, PLAYER);
+    let e = ts::take_shared_by_id<Entity>(&scenario, e_id);
+    assert!(inventory::balance_of(&e, MODULE_ID, key) == 2 * grid_scenario::kg());
+    ts::return_shared(e);
+    scenario.end();
+}
+
+/// A `Refuel` rule naming another manifest beats the main one: the member can
+/// take the fuel out (`CargoOut` still follows the main manifest) but not burn it.
+#[test, expected_failure(abort_code = manifest::EWrongManifest)]
+fun refuel_rule_stops_main_member_burning_fuel_item() {
+    let mut scenario = ts::begin(ADMIN);
+    let (e_id, fuel, members_id, character_id) = member_unit(&mut scenario);
+    let haulers_id = owner_manifest(&mut scenario, b"haulers", vector[]);
+    ts::next_tx(&mut scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, e_id);
+    let cap = ts::take_from_sender<AccessCap>(&scenario);
+    let m = ts::take_shared_by_id<Manifest>(&scenario, haulers_id);
+    let manifest_cap = ts::take_from_sender_by_id<ManifestCap>(&scenario, m.cap_id());
+    let mut req = access::set_list_rule<Refuel>(
+        &mut e,
+        option::none(),
+        &m,
+        &manifest_cap,
+        scenario.ctx(),
+    );
+    e.verify_owner(&mut req, &cap);
+    e.complete_request(req);
+    ts::return_to_sender(&scenario, manifest_cap);
+    ts::return_to_sender(&scenario, cap);
+    ts::return_shared(m);
+    ts::return_shared(e);
+
+    member_burns_fuel(&mut scenario, e_id, fuel, members_id, character_id, 3 * grid_scenario::kg());
     abort
 }
 
@@ -2395,12 +2572,14 @@ fun gate_flow(scenario: &mut ts::Scenario, e_id: ID, stock: ID, record: ID) {
         scenario.ctx(),
     );
     grid_load::assert_online(&mut e, &mut req, &clock);
+    access::verify_owner(&e, &mut req, &cap);
     e.complete_request(req);
 
     let mut req = e.interact(string::utf8(b"gated_deposit"), scenario.ctx());
     e.verify_owner(&mut req, &cap);
     gated_deposit(&mut e, &mut req, item, presented);
     grid_load::assert_online(&mut e, &mut req, &clock);
+    access::verify_owner(&e, &mut req, &cap);
     e.complete_request(req);
 
     clock.destroy_for_testing();
@@ -2480,6 +2659,7 @@ fun withdraw_ore(
     let item = inventory::withdraw(e, &mut req, key, grid_scenario::kg(), scenario.ctx());
     let clock = clock::create_for_testing(scenario.ctx());
     grid_load::assert_online(e, &mut req, &clock);
+    access::verify_owner(e, &mut req, cap);
     clock.destroy_for_testing();
     e.complete_request(req);
     item

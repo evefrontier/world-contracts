@@ -104,7 +104,7 @@ describe('inventory owner round-trip (localnet)', () => {
 
     const bridgeRequest = interact(runTx, config, e, 'bridge_in')
     verifyOwner(runTx, config, e, bridgeRequest, c)
-    gameItemToChain(runTx, config, e, bridgeRequest, {
+    gameItemToChain(runTx, config, e, bridgeRequest, c, {
       variant,
       quantity: 100n,
     })
@@ -112,7 +112,7 @@ describe('inventory owner round-trip (localnet)', () => {
 
     const withdrawRequest = interact(runTx, config, e, 'withdraw')
     verifyOwner(runTx, config, e, withdrawRequest, c)
-    const item = withdraw(runTx, config, e, withdrawRequest, {
+    const item = withdraw(runTx, config, e, withdrawRequest, c, {
       key: itemKey,
       quantity: 20n,
     })
@@ -120,7 +120,7 @@ describe('inventory owner round-trip (localnet)', () => {
 
     const depositRequest = interact(runTx, config, e, 'deposit')
     verifyOwner(runTx, config, e, depositRequest, c)
-    deposit(runTx, config, e, depositRequest, item)
+    deposit(runTx, config, e, depositRequest, c, item)
     completeRequest(runTx, config, e, depositRequest)
 
     await expectSuccess(client, runTx)

@@ -13,14 +13,13 @@
 module power::power_grid;
 
 use core::{
-    access_cap,
+    access,
     admin_service,
     component::{Self, Component},
     entity::Entity,
     request::{Request, Frame},
     requirement::{Self, Requirement}
 };
-use creation::layout::{Self, Layout};
 use power::{fuel_math, generator};
 use std::{internal::Permit, string::{Self, String}};
 use sui::{bcs, clock::Clock, event, vec_map::{Self, VecMap}};
@@ -60,8 +59,6 @@ const EFuelStashed: vector<u8> = b"Power grid still holds stashed fuel of uninst
 #[error(code = 15)]
 const EWouldOverload: vector<u8> =
     b"Desired Firm power would exceed the online generators' output and trip the grid";
-#[error(code = 16)]
-const ENoShell: vector<u8> = b"Creation has no Shell, so nothing can be switched or run";
 
 // === Constants ===
 
@@ -76,6 +73,9 @@ const MAX_GENERATORS: u64 = 100;
 const MAX_FUEL_BAYS: u64 = 100;
 
 // === Structs ===
+
+/// Permission to switch the grid on or off (ADR 0007).
+public struct SwitchGrid() has drop;
 
 /// Fuel bays, capacity, connected modules and installed generators.
 public struct PowerGrid has store {
@@ -280,10 +280,6 @@ public struct Siphon() has drop;
 /// `grid_fuel::admin_deposit_fuel`, without the owner. The frame then requires the admin.
 public struct AdminDepositFuel() has drop;
 
-/// Marker for the service shutting a Creation down with `shut_down`. The frame
-/// then requires the admin.
-public struct ShutDown() has drop;
-
 /// The owner's overload pre-filter. Put after a grid operation in an action
 /// (`set_desired_state`, `set_generator`, ...), it aborts the whole transaction
 /// if the desired Firm load no longer fits, so the grid doesn't trip.
@@ -344,12 +340,6 @@ public struct PowerGridUninstalled has copy, drop {
     component_id: u64,
 }
 
-/// The service shut the Creation down: every module's intent cleared and every
-/// generator and bay offline.
-public struct GridShutDown has copy, drop {
-    entity_id: ID,
-}
-
 public struct PowerToggled has copy, drop {
     entity_id: ID,
     on: bool,
@@ -408,9 +398,8 @@ public fun uninstall(entity: &mut Entity, ctx: &mut TxContext): Request {
 }
 
 /// Switch the grid on or off. Settles at the old state first, so a trip since
-/// the last settle counts as off, then regrants. Needs a Shell aboard.
+/// the last settle counts as off, then regrants.
 public fun set_power_grid(entity: &mut Entity, req: &mut Request, on: bool, clock: &Clock) {
-    assert_shell(entity);
     let entity_id = entity.id();
     let (_requirement, mut frame, grid) = take_grid(entity, req, operate_grid_permit());
     grid.settle(clock);
@@ -419,37 +408,7 @@ public fun set_power_grid(entity: &mut Entity, req: &mut Request, on: bool, cloc
     grid.on_at_last_settled = on;
     event::emit(PowerToggled { entity_id, on });
     grid.regrant(entity_id);
-    frame.require(access_cap::owner_requirement());
-    req.enqueue(frame);
-}
-
-/// Shut the Creation down when it loses its Shell: clear every module's desired
-/// state, and take every generator and bay offline, so fuel stops burning and
-/// the next Shell finds everything off. `GridShutDown` stands for all of it: no
-/// `GeneratorToggled` or `FuelBayToggled` follows, and capacity is 0 after.
-/// `on` is unchanged. The service calls it in the same transaction as the
-/// Layout edit that removes the Shell. Nothing can be switched again until a
-/// Shell is aboard. The request needs a `shut_down_requirement`, and the frame
-/// then requires the admin.
-public fun shut_down(entity: &mut Entity, req: &mut Request, clock: &Clock) {
-    let entity_id = entity.id();
-    let (_requirement, mut frame, grid) = take_grid(entity, req, shut_down_permit());
-    grid.settle(clock);
-    grid.modules.length().do!(|i| {
-        let (_, state) = grid.modules.get_entry_by_idx_mut(i);
-        state.desired_online = false;
-    });
-    grid.generators.length().do!(|i| {
-        let (_, generator) = grid.generators.get_entry_by_idx_mut(i);
-        generator.online = false;
-    });
-    grid.bays.length().do!(|i| {
-        let (_, bay) = grid.bays.get_entry_by_idx_mut(i);
-        bay.online = false;
-    });
-    grid.regrant(entity_id);
-    event::emit(GridShutDown { entity_id });
-    frame.require(admin_service::admin_requirement());
+    frame.require(access::requirement<SwitchGrid>());
     req.enqueue(frame);
 }
 
@@ -466,11 +425,6 @@ public fun assert_fits(entity: &mut Entity, req: &mut Request) {
 /// action; see `assert_fits`.
 public fun fits_requirement(): Requirement {
     requirement::from_config(option::some(component_id()), Fits())
-}
-
-/// Requirement satisfied by `shut_down`; one per call.
-public fun shut_down_requirement(): Requirement {
-    requirement::from_config(option::some(component_id()), ShutDown())
 }
 
 /// Requirement satisfied by `grid_fuel::withdraw_fuel`; one per call.
@@ -1192,16 +1146,6 @@ public(package) fun take_grid<T: drop>(
     (requirement, frame, grid)
 }
 
-/// Whether the Creation has a Layout with a Shell aboard.
-public(package) fun has_shell(entity: &Entity): bool {
-    entity.has_component_with_type<Layout>(layout::component_id()) && layout::has_shell(entity)
-}
-
-/// Abort with `ENoShell` unless the Creation has a Layout with a Shell aboard.
-public(package) fun assert_shell(entity: &Entity) {
-    assert!(has_shell(entity), ENoShell);
-}
-
 /// Mutable grid for install and uninstall hooks. The entity must be locked.
 public(package) fun grid_mut(entity: &mut Entity): &mut PowerGrid {
     assert!(entity.has_component_with_type<PowerGrid>(component_id()), EComponentMissing);
@@ -1336,10 +1280,6 @@ public(package) fun take_from_bay(grid: &mut PowerGrid, fuel_bay_id: u64, quanti
 
 fun fits_permit(): Permit<Fits> {
     internal::permit<Fits>()
-}
-
-fun shut_down_permit(): Permit<ShutDown> {
-    internal::permit<ShutDown>()
 }
 
 public(package) fun withdraw_fuel_permit(): Permit<WithdrawFuel> {

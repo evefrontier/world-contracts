@@ -5,12 +5,12 @@ import type {
 } from '@mysten/sui/transactions'
 import { mvrName } from '../config/env.js'
 import type { WorldConfig } from '../config/types.js'
+import { type AccessProof, satisfyAccess } from './access.js'
 import {
   completeRequest,
   entityNew,
   shareEntity,
   verifyAdmin,
-  verifyOwner,
   verifySponsor,
 } from './core.js'
 import {
@@ -230,12 +230,13 @@ export interface BridgeInArgs {
   quantity: bigint
 }
 
-/** Game-to-chain bridge: mint a balance of the variant. The variant must be in the entity's tenant. Then checks the sponsor and the inventory's grant. */
+/** Game-to-chain bridge: mint a balance of the variant. The variant must be in the entity's tenant. Then checks the sponsor, the inventory's grant and `access`. */
 export function gameItemToChain(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
+  access: AccessProof,
   args: BridgeInArgs,
 ): void {
   tx.moveCall({
@@ -249,6 +250,7 @@ export function gameItemToChain(
   })
   verifySponsor(tx, config, request)
   assertOnline(tx, config, entity, request)
+  satisfyAccess(tx, config, entity, request, access)
 }
 
 export interface ItemAmount {
@@ -257,12 +259,13 @@ export interface ItemAmount {
   quantity: bigint
 }
 
-/** Chain-to-game bridge: burn a balance. Then checks the sponsor and the inventory's grant. */
+/** Chain-to-game bridge: burn a balance. Then checks the sponsor, the inventory's grant and `access`. */
 export function chainItemToGame(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
+  access: AccessProof,
   args: ItemAmount,
 ): void {
   tx.moveCall({
@@ -276,17 +279,19 @@ export function chainItemToGame(
   })
   verifySponsor(tx, config, request)
   assertOnline(tx, config, entity, request)
+  satisfyAccess(tx, config, entity, request, access)
 }
 
 /**
  * Deposit a standalone `Item`. Aborts unless the item came from this entity or one
- * docked at it. Then checks the inventory's grant.
+ * docked at it. Then checks the inventory's grant and `access` (`CargoIn`).
  */
 export function deposit(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
+  access: AccessProof,
   item: TransactionArgument,
 ): void {
   tx.moveCall({
@@ -294,17 +299,19 @@ export function deposit(
     arguments: [entity, request, item],
   })
   assertOnline(tx, config, entity, request)
+  satisfyAccess(tx, config, entity, request, access)
 }
 
 /**
  * Withdraw a balance as a fresh `Item`. No docking check: `deposit` checks the item's
- * source. Then checks the inventory's grant.
+ * source. Then checks the inventory's grant and `access` (`CargoOut`).
  */
 export function withdraw(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
+  access: AccessProof,
   args: ItemAmount,
 ): TransactionResult {
   const item = tx.moveCall({
@@ -317,6 +324,7 @@ export function withdraw(
     ],
   })
   assertOnline(tx, config, entity, request)
+  satisfyAccess(tx, config, entity, request, access)
   return item
 }
 
@@ -331,7 +339,7 @@ export interface DepositFuelItemArgs {
 /**
  * Burn a fuel `Item` into a fuel bay of the entity. The item must come from this
  * entity or one docked at it, and be `variant`. The next requirement must be the
- * grid's `DepositFuel`; the owner's `ownerCap` authorizes it, and the gas sponsor
+ * grid's `DepositFuel`; `access` meets `Refuel`, and the gas sponsor
  * must be on `AdminACL`.
  */
 export function depositFuelItem(
@@ -339,7 +347,7 @@ export function depositFuelItem(
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
-  ownerCap: string | TransactionArgument,
+  access: AccessProof,
   args: DepositFuelItemArgs,
 ): void {
   tx.moveCall({
@@ -353,6 +361,6 @@ export function depositFuelItem(
       tx.object.clock(),
     ],
   })
-  verifyOwner(tx, config, entity, request, ownerCap)
+  satisfyAccess(tx, config, entity, request, access)
   verifySponsor(tx, config, request)
 }

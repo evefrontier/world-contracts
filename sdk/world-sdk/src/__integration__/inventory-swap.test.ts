@@ -1,5 +1,6 @@
 import { Transaction, type TransactionArgument } from '@mysten/sui/transactions'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { setRule } from '../packages/access.js'
 import {
   addSponsors,
   completeRequest,
@@ -137,6 +138,17 @@ describe('ship docks at a trading post and swaps cargo (localnet)', () => {
       ],
       merchantCap,
     )
+    for (const permission of ['CargoIn', 'CargoOut'] as const) {
+      setRule(
+        merchantTx,
+        config,
+        tradingStructure,
+        merchantCap,
+        permission,
+        'swap',
+        [],
+      )
+    }
     await expectSuccess(client, merchantTx)
 
     // Pilot: owner-only bridge_in, withdraw and deposit on both ships.
@@ -239,10 +251,17 @@ describe('ship docks at a trading post and swaps cargo (localnet)', () => {
       stockRequest,
       stockTx.object(merchantCapId),
     )
-    gameItemToChain(stockTx, config, tradingPost, stockRequest, {
-      variant: lensVariant,
-      quantity: 1n,
-    })
+    gameItemToChain(
+      stockTx,
+      config,
+      tradingPost,
+      stockRequest,
+      stockTx.object(merchantCapId),
+      {
+        variant: lensVariant,
+        quantity: 1n,
+      },
+    )
     completeRequest(stockTx, config, tradingPost, stockRequest)
     const prizeRequest = interact(stockTx, config, tradingPost, 'bridge_in')
     verifyOwner(
@@ -252,10 +271,17 @@ describe('ship docks at a trading post and swaps cargo (localnet)', () => {
       prizeRequest,
       stockTx.object(merchantCapId),
     )
-    gameItemToChain(stockTx, config, tradingPost, prizeRequest, {
-      variant: prizeLensVariant,
-      quantity: 1n,
-    })
+    gameItemToChain(
+      stockTx,
+      config,
+      tradingPost,
+      prizeRequest,
+      stockTx.object(merchantCapId),
+      {
+        variant: prizeLensVariant,
+        quantity: 1n,
+      },
+    )
     completeRequest(stockTx, config, tradingPost, prizeRequest)
     await expectSuccess(client, stockTx)
 
@@ -268,10 +294,17 @@ describe('ship docks at a trading post and swaps cargo (localnet)', () => {
       const ship = fuelTx.object(entityId)
       const bridgeRequest = interact(fuelTx, config, ship, 'bridge_in')
       verifyOwner(fuelTx, config, ship, bridgeRequest, fuelTx.object(capId))
-      gameItemToChain(fuelTx, config, ship, bridgeRequest, {
-        variant: fuelItemVariant,
-        quantity: 1n,
-      })
+      gameItemToChain(
+        fuelTx,
+        config,
+        ship,
+        bridgeRequest,
+        fuelTx.object(capId),
+        {
+          variant: fuelItemVariant,
+          quantity: 1n,
+        },
+      )
       completeRequest(fuelTx, config, ship, bridgeRequest)
     }
     await expectSponsored(client, fuelTx, pilot)
@@ -286,7 +319,7 @@ describe('ship docks at a trading post and swaps cargo (localnet)', () => {
     const ship = tx.object(shipId)
     const withdrawRequest = interact(tx, config, ship, 'withdraw')
     verifyOwner(tx, config, ship, withdrawRequest, tx.object(capId))
-    const fuel = withdraw(tx, config, ship, withdrawRequest, {
+    const fuel = withdraw(tx, config, ship, withdrawRequest, tx.object(capId), {
       key: itemKey(FUEL),
       quantity: 1n,
     })
@@ -302,8 +335,10 @@ describe('ship docks at a trading post and swaps cargo (localnet)', () => {
   ): TransactionArgument {
     const tradingStructure = tx.object(tradingPostId)
     const swapRequest = interact(tx, config, tradingStructure, 'swap')
-    deposit(tx, config, tradingStructure, swapRequest, fuel)
-    const lens = withdraw(tx, config, tradingStructure, swapRequest, {
+    // The merchant's per-action empty rules let anyone move cargo through `swap`.
+    const anyone = { accessBy: 'policy' } as const
+    deposit(tx, config, tradingStructure, swapRequest, anyone, fuel)
+    const lens = withdraw(tx, config, tradingStructure, swapRequest, anyone, {
       key: itemKey(LENS, lensVariant),
       quantity: 1n,
     })
@@ -316,7 +351,7 @@ describe('ship docks at a trading post and swaps cargo (localnet)', () => {
     const ship = tx.object(shipId)
     const depositRequest = interact(tx, config, ship, 'deposit')
     verifyOwner(tx, config, ship, depositRequest, tx.object(shipCapId))
-    deposit(tx, config, ship, depositRequest, lens)
+    deposit(tx, config, ship, depositRequest, tx.object(shipCapId), lens)
     completeRequest(tx, config, ship, depositRequest)
   }
 

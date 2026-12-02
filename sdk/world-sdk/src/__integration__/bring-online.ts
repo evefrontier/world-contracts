@@ -26,7 +26,6 @@ import {
   expectSuccess,
   fuelVariant,
   keypair,
-  seatShell,
   signer,
 } from './helpers.js'
 
@@ -66,7 +65,6 @@ export async function installInventoryPower(
     componentId: FUEL_BAY_ID,
     capacity: 1_000n * POWER_SCALE,
   })
-  seatShell(installTx, config, entity)
   await expectSuccess(client, installTx)
 
   const enableTx = new Transaction()

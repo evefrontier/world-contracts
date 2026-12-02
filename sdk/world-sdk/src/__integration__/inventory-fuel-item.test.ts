@@ -111,7 +111,7 @@ describe('inventory fuel item (localnet)', () => {
 
     const bridgeRequest = interact(tx, config, e, 'bridge_in')
     verifyOwner(tx, config, e, bridgeRequest, c)
-    gameItemToChain(tx, config, e, bridgeRequest, {
+    gameItemToChain(tx, config, e, bridgeRequest, c, {
       variant: fuel,
       quantity: BRIDGED_KG * MASS_UNIT,
     })
@@ -119,7 +119,7 @@ describe('inventory fuel item (localnet)', () => {
 
     const withdrawRequest = interact(tx, config, e, 'withdraw')
     verifyOwner(tx, config, e, withdrawRequest, c)
-    const item = withdraw(tx, config, e, withdrawRequest, {
+    const item = withdraw(tx, config, e, withdrawRequest, c, {
       key: fuelKey,
       quantity: BURNED_KG * MASS_UNIT,
     })

@@ -38,7 +38,6 @@ import {
   fuelVariant,
   loadLocalnetWorld,
   mintAccessCap,
-  seatShell,
   signer,
 } from './helpers.js'
 
@@ -72,7 +71,6 @@ describe('power sharing (localnet)', () => {
     verifyAdmin(createTx, config, claim)
     completeRequest(createTx, config, creation, claim)
     installPowerGrid(createTx, config, creation)
-    seatShell(createTx, config, creation)
     installGenerator(createTx, config, creation, {
       componentId: GENERATOR_ID,
       maxOutputMw: mw(100n),

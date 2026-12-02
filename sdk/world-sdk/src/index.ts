@@ -35,6 +35,28 @@ export type {
   WorldConfig,
 } from './config/types.js'
 export {
+  type AccessProof,
+  accessRequirement,
+  attachListedManifest,
+  attachManifest,
+  changeOwnership,
+  clearRule,
+  destroyParkedAccess,
+  detachManifest,
+  migratePolicy,
+  type OwnershipChange,
+  type Permission,
+  permissionType,
+  resolveAccess,
+  satisfyAccess,
+  setListedRule,
+  setListRule,
+  setOpen,
+  setRule,
+  settleClaim,
+  verifyAccessOwner,
+} from './packages/access.js'
+export {
   type CreateCharacterArgs,
   createCharacter,
 } from './packages/character.js'
@@ -120,9 +142,6 @@ export {
 export {
   addModule,
   addSections,
-  clearShell,
-  commandModuleId,
-  hasShell,
   installLayout,
   LAYOUT_ACTION,
   type LayoutSection,
@@ -132,10 +151,16 @@ export {
   removeSection,
   sectionIds,
   sectionModules,
-  setShell,
-  shellId,
   uninstallLayout,
 } from './packages/layout.js'
+export {
+  addCharacters,
+  memberRequirement,
+  newManifest,
+  removeCharacters,
+  renameManifest,
+  verifyCharacter,
+} from './packages/manifest.js'
 export {
   editMetadata,
   editRequirement,
@@ -198,8 +223,6 @@ export {
   setGeneratorFuelType,
   setPowerGrid,
   setPriority,
-  shutDown,
-  shutDownRequirement,
   siphon,
   siphonRequirement,
   stashedFuel,
