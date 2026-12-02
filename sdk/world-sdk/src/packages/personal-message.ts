@@ -1,5 +1,5 @@
 import type { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519'
-import { blake2b } from '@noble/hashes/blake2'
+import { blake2b } from '@noble/hashes/blake2.js'
 
 /** Sui PersonalMessage intent: scope 0x03, version 0, AppId::Sui. */
 const PERSONAL_MESSAGE_INTENT = new Uint8Array([3, 0, 0])
