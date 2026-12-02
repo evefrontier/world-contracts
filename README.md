@@ -23,7 +23,9 @@ squash-merged. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/releasing.md](do
 
 Prerequisites: [Sui CLI](https://docs.sui.io/guides/developer/getting-started/sui-install) (see
 `SUI_VERSION` in [`docker/Dockerfile`](docker/Dockerfile)), Node.js (version in [`.nvmrc`](.nvmrc))
-and pnpm (`corepack enable`).
+and pnpm. Node 25+ no longer bundles Corepack, so install pnpm with `npm install -g pnpm`; inside
+the repo it switches itself to the version pinned in `packageManager` in
+[`package.json`](package.json).
 
 ```bash
 pnpm install
