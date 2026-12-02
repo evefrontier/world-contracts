@@ -206,8 +206,8 @@ importers:
         specifier: ^18.0.10
         version: 18.0.10
       prettier:
-        specifier: ^3.7.4
-        version: 3.7.4
+        specifier: ^3.10.1
+        version: 3.10.1
     devDependencies:
       '@biomejs/biome':
         specifier: 2.6.9
@@ -898,8 +898,8 @@ packages:
     resolution: {integrity: sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==}
     engines: {node: ^10 || ^12 || >=14}
 
-  prettier@3.7.4:
-    resolution: {integrity: sha512-v6UNi1+3hSlVvv8fSaoUbggEM5VErKmmpGA7Pl3HF8V6uKY7rvClBOJlH6yNwQtfTueNkGVpOv/mtWL9L4bgRA==}
+  prettier@3.10.1:
+    resolution: {integrity: sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==}
     engines: {node: '>=14'}
     hasBin: true
 
@@ -1223,7 +1223,7 @@ snapshots:
 
   '@mysten/prettier-plugin-move@0.5.0':
     dependencies:
-      prettier: 3.7.4
+      prettier: 3.10.1
       web-tree-sitter: 0.20.8
 
   '@mysten/sui@3.0.1(typescript@5.9.3)':
@@ -1522,7 +1522,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.4
 
-  prettier@3.7.4: {}
+  prettier@3.10.1: {}
 
   resolve-pkg-maps@1.0.0: {}
 
