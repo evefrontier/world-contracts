@@ -15,11 +15,13 @@ RUN apt-get -o Acquire::Retries=3 update \
     git \
     jq \
     dos2unix \
+    libatomic1 \
     && apt-get clean && rm -rf /var/lib/apt/lists/* \
     && command -v curl >/dev/null && command -v git >/dev/null && command -v jq >/dev/null && command -v dos2unix >/dev/null
 
 # Node from nodejs.org at the exact version in .nvmrc (native arch),
-# checked against SHASUMS256.txt.
+# checked against SHASUMS256.txt. Node 26+ Linux binaries link against
+# libatomic.so.1 (libatomic1, installed above).
 COPY .nvmrc /tmp/.nvmrc
 RUN NODE_VERSION="$(tr -d '[:space:]' < /tmp/.nvmrc)" \
     && case "$(uname -m)" in \
