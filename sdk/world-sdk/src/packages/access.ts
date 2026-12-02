@@ -367,17 +367,16 @@ export function migratePolicy(
   completeRequest(tx, config, to, request)
 }
 
-/** Delete a cap parked on a Character once it no longer opens `creation`. */
-export function destroyStaleAccess(
+/** Delete any cap parked on a Character, e.g. one left over after a claim or merge. */
+export function destroyParkedAccess(
   tx: Transaction,
   config: WorldConfig,
   character: TransactionArgument,
   characterCap: string | TransactionArgument,
-  creation: TransactionArgument,
-  staleCap: string | TransactionArgument,
+  parkedCap: string | TransactionArgument,
 ): void {
   tx.moveCall({
-    target: `${mvrName(config.env, 'core')}::entity::destroy_stale_access`,
-    arguments: [character, obj(tx, characterCap), creation, obj(tx, staleCap)],
+    target: `${mvrName(config.env, 'core')}::entity::destroy_parked_access`,
+    arguments: [character, obj(tx, characterCap), obj(tx, parkedCap)],
   })
 }

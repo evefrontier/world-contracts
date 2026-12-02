@@ -371,8 +371,9 @@ someone with `mint_access`; there is no status to settle.
 - Detach and merge: a section moved into another Creation follows that
 Creation's owner and policy.
 - Merge: only Creations the owner owns, or one claimed in the merge. The absorbing
-Creation keeps its owner and policy; stale caps are deleted with
-`destroy_stale_access`.
+Creation keeps its owner and policy. The absorbed Creation is deleted, so its
+cap can't be checked against it: the Character's owner deletes any parked cap
+with `entity::destroy_parked_access`.
 - `access::migrate` copies one entity's policy onto another. No flow uses it
 yet; it is kept for one that should carry a policy across.
 

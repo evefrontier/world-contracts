@@ -68,8 +68,6 @@ const ESelfDock: vector<u8> = b"Entity cannot be docked to itself";
 #[error(code = 17)]
 const EReservedRequirement: vector<u8> =
     b"Owner actions cannot hold access or manifest requirements";
-#[error(code = 18)]
-const ECapNotStale: vector<u8> = b"AccessCap is still the entity's current cap";
 
 // === Constants ===
 
@@ -217,17 +215,15 @@ public fun borrow_access(
     (cap, receipt)
 }
 
-/// Delete a cap parked on this Character once it no longer opens `creation`
-/// (claimed by someone else, merged or revoked). `character_cap` must be current.
-public fun destroy_stale_access(
+/// Delete any cap parked on this Character, e.g. one left over after a claim or a
+/// merge deleted its Creation. `character_cap` must be current. Deleting a cap
+/// that is still current leaves its Creation with no working owner cap.
+public fun destroy_parked_access(
     character: &mut Entity,
     character_cap: &AccessCap,
-    creation: &Entity,
     ticket: Receiving<AccessCap>,
 ) {
     let (cap, receipt) = character.borrow_access(character_cap, ticket);
-    assert!(cap.entity() == creation.id.to_inner(), ECapEntityMismatch);
-    assert!(creation.access_cap_id != option::some(object::id(&cap)), ECapNotStale);
     access_cap::destroy(cap, receipt);
 }
 

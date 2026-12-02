@@ -205,8 +205,7 @@ public(package) fun mint(entity: ID, owner: address, transferable: bool, ctx: &m
     cap_id
 }
 
-/// Delete a borrowed cap, consuming its receipt. `entity::destroy_stale_access`
-/// checks the cap is stale first.
+/// Delete a borrowed cap, consuming its receipt. Used by `entity::destroy_parked_access`.
 public(package) fun destroy(cap: AccessCap, receipt: ReturnReceipt) {
     let ReturnReceipt { origin: _, cap_id, return_only: _ } = receipt;
     assert!(object::id(&cap) == cap_id, EReceiptMismatch);

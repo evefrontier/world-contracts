@@ -41,7 +41,7 @@ export {
   attachManifest,
   changeOwnership,
   clearRule,
-  destroyStaleAccess,
+  destroyParkedAccess,
   detachManifest,
   migratePolicy,
   type OwnershipChange,

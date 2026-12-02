@@ -233,7 +233,7 @@ fun owned_entity_cannot_be_claimed() {
     abort
 }
 
-// === Stale caps ===
+// === Parked caps ===
 
 /// Creation cap parked on a Character owned by OWNER; returns (creation, character).
 fun parked(scenario: &mut Scenario): (ID, ID) {
@@ -242,18 +242,16 @@ fun parked(scenario: &mut Scenario): (ID, ID) {
     (creation_id, character_id)
 }
 
-fun destroy_parked(scenario: &mut Scenario, creation_id: ID, character_id: ID) {
+fun destroy_parked(scenario: &mut Scenario, character_id: ID) {
     ts::next_tx(scenario, OWNER);
     let mut character = ts::take_shared_by_id<Entity>(scenario, character_id);
-    let creation = ts::take_shared_by_id<Entity>(scenario, creation_id);
     let character_cap = ts::take_from_sender<AccessCap>(scenario);
     let parked_id = ts::most_recent_id_for_address<
         AccessCap,
     >(character_id.to_address()).destroy_some();
     let ticket = ts::receiving_ticket_by_id<AccessCap>(parked_id);
-    character.destroy_stale_access(&character_cap, &creation, ticket);
+    character.destroy_parked_access(&character_cap, ticket);
     ts::return_to_sender(scenario, character_cap);
-    ts::return_shared(creation);
     ts::return_shared(character);
 }
 
@@ -273,19 +271,26 @@ fun stale_parked_cap_is_destroyed() {
     ts::return_shared(acl);
     ts::return_shared(e);
 
-    destroy_parked(&mut scenario, creation_id, character_id);
+    destroy_parked(&mut scenario, character_id);
     ts::next_tx(&mut scenario, OWNER);
     assert!(!ts::has_most_recent_for_address<AccessCap>(character_id.to_address()));
     scenario.end();
 }
 
-#[test, expected_failure(abort_code = entity::ECapNotStale)]
-fun current_cap_cannot_be_destroyed() {
+#[test]
+fun current_parked_cap_can_be_destroyed() {
     let mut scenario = ts::begin(ADMIN);
     setup(&mut scenario);
     let (creation_id, character_id) = parked(&mut scenario);
-    destroy_parked(&mut scenario, creation_id, character_id);
-    abort
+    destroy_parked(&mut scenario, character_id);
+
+    ts::next_tx(&mut scenario, OWNER);
+    assert!(!ts::has_most_recent_for_address<AccessCap>(character_id.to_address()));
+    // The Creation still names the deleted cap, so no one holds a working owner cap.
+    let creation = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    assert!(creation.access_cap_id().is_some());
+    ts::return_shared(creation);
+    scenario.end();
 }
 
 // === Detach ===
