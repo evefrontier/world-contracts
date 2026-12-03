@@ -107,7 +107,7 @@ jobs:
       packages: read
     env:
       # Pin digest (not :latest). Bump after a successful Publish Integration Image run.
-      IMAGE: ghcr.io/${{ github.repository_owner }}/world-integration:c1411d6ff68cd5a6911dae28717e3304223debe3@sha256:1b0ac67f43942179a658748e6567de3b57132d102787ada1ab72414d04d54afd
+      IMAGE: ghcr.io/${{ github.repository_owner }}/world-integration:637d0bdcd1c48d5304defb3ea6940443da7ac398@sha256:02387c50b1071d6e2b13cfdbc7741faf6f3aca3d592ea4eb805b2ace1b7a3a48
     steps:
       - uses: actions/checkout@v7
 
