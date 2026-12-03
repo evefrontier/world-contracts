@@ -17,7 +17,9 @@ use core::{
     component::{Self, Component},
     entity_key::{Self, EntityKey},
     object_registry::ObjectRegistry,
-    request::{Self, Request}
+    policy::{Self, Policy},
+    request::{Self, Request},
+    requirement::Requirement
 };
 use std::{internal::Permit, string::String};
 use sui::{
@@ -63,6 +65,9 @@ const ENotDocked: vector<u8> = b"Entity has no docked entities";
 const EWrongSource: vector<u8> = b"Source is neither this entity nor docked with it";
 #[error(code = 16)]
 const ESelfDock: vector<u8> = b"Entity cannot be docked to itself";
+#[error(code = 17)]
+const EReservedRequirement: vector<u8> =
+    b"Owner actions cannot hold access or manifest requirements";
 
 // === Constants ===
 
@@ -81,6 +86,9 @@ public struct AdminActionsKey() has copy, drop, store;
 
 /// Entities docked with this one, managed with `dock` and `undock`.
 public struct DockedEntitiesKey() has copy, drop, store;
+
+/// Dynamic-field key for the entity's access `Policy` (ADR 0007).
+public struct PolicyKey() has copy, drop, store;
 
 public struct Entity has key {
     id: UID,
@@ -131,6 +139,7 @@ public fun new(registry: &mut ObjectRegistry, id: u64, tenant: String): (Entity,
     df::add(&mut entity.id, OwnerActionsKey(), vec_map::empty<String, Action>());
     df::add(&mut entity.id, AdminActionsKey(), vec_map::empty<String, Action>());
     df::add(&mut entity.id, DockedEntitiesKey(), vec_set::empty<ID>());
+    df::add(&mut entity.id, PolicyKey(), policy::new());
 
     event::emit(EntityCreated { entity_id: entity.id.to_inner(), key });
     entity.lock();
@@ -187,10 +196,8 @@ public fun verify_owner(entity: &Entity, request: &mut Request, cap: &AccessCap)
 
 /// Check the caller's current cap. `entity` may differ from the request target.
 public fun verify_caller(entity: &Entity, request: &mut Request, cap: &AccessCap) {
-    assert!(entity.version == VERSION, EWrongVersion);
-    assert!(object::id(entity) == cap.entity(), ECapEntityMismatch);
+    entity.assert_current_cap(cap);
     access_cap::verify_caller(request, cap);
-    assert!(entity.access_cap_id == option::some(object::id(cap)), EStaleAccessCap);
 }
 
 /// Borrow an `AccessCap` parked on this entity (object-owned). `entity_cap` must
@@ -206,6 +213,18 @@ public fun borrow_access(
     let (cap, receipt) = access_cap::borrow(&mut entity.id, entity_cap, ticket);
     assert!(entity.access_cap_id == option::some(object::id(entity_cap)), EStaleAccessCap);
     (cap, receipt)
+}
+
+/// Delete any cap parked on this Character, e.g. one left over after a claim or a
+/// merge deleted its Creation. `character_cap` must be current. Deleting a cap
+/// that is still current leaves its Creation with no working owner cap.
+public fun destroy_parked_access(
+    character: &mut Entity,
+    character_cap: &AccessCap,
+    ticket: Receiving<AccessCap>,
+) {
+    let (cap, receipt) = character.borrow_access(character_cap, ticket);
+    access_cap::destroy(cap, receipt);
 }
 
 /// Put a borrowed cap back on this entity, consuming the receipt.
@@ -270,6 +289,8 @@ public fun enable_action(
     action: Action,
     _ctx: &mut TxContext,
 ): Request {
+    let reserved = action.requirements().any!(|r| policy::is_reserved_requirement(r));
+    assert!(!reserved, EReservedRequirement);
     add_action(entity, OwnerActionsKey(), name, action);
     request::new(
         option::some(entity.id.to_inner()),
@@ -325,7 +346,8 @@ public fun interact(entity: &mut Entity, action: String, _ctx: &mut TxContext): 
     // give its actions names that no admin action uses, or they are unreachable.
     let actions = if (admin_actions.contains(&action)) admin_actions else owner_actions;
     assert!(actions.contains(&action), EUnknownAction);
-    let request = actions.get(&action).to_request(option::some(entity.id.to_inner()), vector[]);
+    let entity_id = option::some(entity.id.to_inner());
+    let request = actions.get(&action).to_request(entity_id, copy action, vector[]);
 
     entity.lock();
     request
@@ -393,7 +415,7 @@ public fun request_delete(entity: &mut Entity): (Request, DeleteTicket) {
 
 /// Consume the entity after `request_delete` and a completed request. Aborts
 /// while a component is installed: uninstall every component first. Strips the
-/// actions DF and deletes the UID. The derived `EntityKey` stays claimed.
+/// actions, docked and policy DFs and deletes the UID. The derived `EntityKey` stays claimed.
 public fun delete(mut entity: Entity, req: Request, ticket: DeleteTicket) {
     assert!(entity.version == VERSION, EWrongVersion);
     assert!(entity.is_locked(), ENotLocked);
@@ -407,6 +429,8 @@ public fun delete(mut entity: Entity, req: Request, ticket: DeleteTicket) {
     let _: VecMap<String, Action> = df::remove(&mut entity.id, OwnerActionsKey());
     let _: VecMap<String, Action> = df::remove(&mut entity.id, AdminActionsKey());
     let _: VecSet<ID> = df::remove(&mut entity.id, DockedEntitiesKey());
+    let policy: Policy = df::remove(&mut entity.id, PolicyKey());
+    policy.destroy();
     let Entity { id, version: _, key, access_cap_id: _, component_ids: _ } = entity;
     event::emit(EntityDeleted { entity_id: id.to_inner(), key });
     id.delete();
@@ -499,6 +523,11 @@ public fun access_cap_id(entity: &Entity): Option<ID> {
     entity.access_cap_id
 }
 
+/// The entity's access policy.
+public fun policy(entity: &Entity): &Policy {
+    df::borrow(&entity.id, PolicyKey())
+}
+
 public fun component_ids(entity: &Entity): vector<u64> {
     *entity.component_ids.keys()
 }
@@ -546,6 +575,39 @@ public fun owner_action(entity: &Entity, name: String): &Action {
 /// The admin action `name`; aborts if absent.
 public fun admin_action(entity: &Entity, name: String): &Action {
     action_in(entity, AdminActionsKey(), name)
+}
+
+// === Package Functions ===
+
+/// Mutable access to the entity's policy, for `core::access` edits.
+public(package) fun policy_mut(entity: &mut Entity): &mut Policy {
+    assert!(entity.version == VERSION, EWrongVersion);
+    df::borrow_mut(&mut entity.id, PolicyKey())
+}
+
+/// Lock the entity and start a request against it; `requires` in declared order.
+public(package) fun locked_request(
+    entity: &mut Entity,
+    mut requires: vector<Requirement>,
+): Request {
+    assert!(entity.version == VERSION, EWrongVersion);
+    entity.lock();
+    requires.reverse();
+    request::new(option::some(entity.id.to_inner()), requires)
+}
+
+/// Leave the entity with no owner: its current cap goes stale.
+public(package) fun drop_access(entity: &mut Entity) {
+    assert!(entity.version == VERSION, EWrongVersion);
+    entity.access_cap_id = option::none();
+}
+
+/// Abort unless `cap` is this entity's current cap.
+public(package) fun assert_current_cap(entity: &Entity, cap: &AccessCap) {
+    assert!(entity.version == VERSION, EWrongVersion);
+    access_cap::assert_version(cap);
+    assert!(object::id(entity) == cap.entity(), ECapEntityMismatch);
+    assert!(entity.access_cap_id == option::some(object::id(cap)), EStaleAccessCap);
 }
 
 // === Private Functions ===

@@ -2,127 +2,127 @@
   "chainId": "4c78adac",
   "packages": {
     "core": {
-      "originalId": "0x0d61cf6c0432f1a645d94bcdc8a1fc466de989596f4fefe3bb646ba26f4452f3",
-      "publishedAt": "0x0d61cf6c0432f1a645d94bcdc8a1fc466de989596f4fefe3bb646ba26f4452f3",
-      "upgradeCap": "0x7d82ba4f34901dc02070c4a1df0657966c4c28ea772bc7fe68c7e07048fa7aad",
+      "originalId": "0x32f79256ef545d46d3364ec7384f26a5f6bb668517d0f08048ca6efdab5d86b4",
+      "publishedAt": "0x32f79256ef545d46d3364ec7384f26a5f6bb668517d0f08048ca6efdab5d86b4",
+      "upgradeCap": "0x3dab8fb67af7275ba0afeddcd3a1ca084a48cf68d260a0b181e30d55fce0152b",
       "version": 1
     },
     "character": {
-      "originalId": "0x4fb9dfa18da58a60a357628e904636fc62067ccdc373d1558931ecf6af9692d4",
-      "publishedAt": "0x4fb9dfa18da58a60a357628e904636fc62067ccdc373d1558931ecf6af9692d4",
-      "upgradeCap": "0x8a43d0d3f61bf087b67ddd885afbbd4d3c7bb1069a3419dde3b5b1cf490f8765",
+      "originalId": "0xe01ee5342904607ac3aead943c6a61ff402d9c2b6c2283a0c8792ac6adc1871d",
+      "publishedAt": "0xe01ee5342904607ac3aead943c6a61ff402d9c2b6c2283a0c8792ac6adc1871d",
+      "upgradeCap": "0x07d4df815d7673eedcccf1a86c1eded90ce8d600eeb91999990a3c0d10001984",
       "version": 1
     },
     "metadata": {
-      "originalId": "0x5002d8bc159f05967013dd5af7f0f72c8c32d3d766c0af3b7a2cc3dda1c9ebfb",
-      "publishedAt": "0x5002d8bc159f05967013dd5af7f0f72c8c32d3d766c0af3b7a2cc3dda1c9ebfb",
-      "upgradeCap": "0x84dcbb29bf3d212e8b2518b3daedd81bae11720a0eb332525f389c848d687736",
+      "originalId": "0x809d4c5fee33b9b258e2819111176a10bc17fecfa0b0e938a5ae12e10d38f354",
+      "publishedAt": "0x809d4c5fee33b9b258e2819111176a10bc17fecfa0b0e938a5ae12e10d38f354",
+      "upgradeCap": "0x96d488a4578f9bb8fe4241851cc84c58f6834b72f2753bd27b001fb06e5bc470",
       "version": 1
     },
     "creation": {
-      "originalId": "0xe69f810a54f33ba8fb131aa94762ed6e70fea7509a4a69ba2fb0cf88f9b7004e",
-      "publishedAt": "0xe69f810a54f33ba8fb131aa94762ed6e70fea7509a4a69ba2fb0cf88f9b7004e",
-      "upgradeCap": "0x2f2b132a40d935f42e7ad55e099c70ec22a39de83c2cd6f2df4bedb703c72e8b",
+      "originalId": "0xf7521bb394acced0791d516f600fe9b3d53b1aa0afe75ad51acb3466d52c2168",
+      "publishedAt": "0xf7521bb394acced0791d516f600fe9b3d53b1aa0afe75ad51acb3466d52c2168",
+      "upgradeCap": "0xa6d39927fb2a7856984fa832e445a27dd184b9b8a6b6914fb42fb7c4865a0ba4",
       "version": 1
     },
     "variant": {
-      "originalId": "0x8b97a00839aa3586a4fd6126762ddff0773e177b1d4adea6a8a392798edcdc47",
-      "publishedAt": "0x8b97a00839aa3586a4fd6126762ddff0773e177b1d4adea6a8a392798edcdc47",
-      "upgradeCap": "0x29bd3ac433929b41eeb0f2e6a14e445bbb615f547e9cf7c17761ab6b8f073ac5",
+      "originalId": "0xddf28779994be45e87c7a943e670e79d225e96b0559b806c69ab6603e56a982e",
+      "publishedAt": "0xddf28779994be45e87c7a943e670e79d225e96b0559b806c69ab6603e56a982e",
+      "upgradeCap": "0xc5fcf7ea35d3aa4417ec5dfc1ddca3f284976b06a5bc5a81c3078c66baaa5419",
       "version": 1
     },
     "power": {
-      "originalId": "0xe1a9d865eefe8f9068029563ad1c8b7670de55fcbac56cc8ad6d4af3ea3ad1a1",
-      "publishedAt": "0xe1a9d865eefe8f9068029563ad1c8b7670de55fcbac56cc8ad6d4af3ea3ad1a1",
-      "upgradeCap": "0x78f6b512ed7d800c97123781c9d6a553c1cb57ad7ac09b8272e49f4fe9b508d0",
+      "originalId": "0xfe364c318807afd1de120e4e770a5ea020c9d4efcba0ebab778f780a135803c0",
+      "publishedAt": "0xfe364c318807afd1de120e4e770a5ea020c9d4efcba0ebab778f780a135803c0",
+      "upgradeCap": "0xe0a3dd8e53bafe594a9d189aa7b57cdd260c9251f4afda98a97ff6c3287bbccb",
       "version": 1
     },
     "inventory": {
-      "originalId": "0x8cd72952e4e5f5278f6404aa517d265565a93a855aa31293bcd84e64f83c0495",
-      "publishedAt": "0x8cd72952e4e5f5278f6404aa517d265565a93a855aa31293bcd84e64f83c0495",
-      "upgradeCap": "0x5db8f1ff0fedd50674095e38fcdc196bc5292567fccefe33b6fdf87fb8f747ce",
+      "originalId": "0x198fec8a3d3870fbff0aab90e8db09762afa4bfb4ab39571b56d2f95c64dc56d",
+      "publishedAt": "0x198fec8a3d3870fbff0aab90e8db09762afa4bfb4ab39571b56d2f95c64dc56d",
+      "upgradeCap": "0xbf7bbea19b625b0bbb40f2fc5ad61f26c3d082ac3754cd8137d4717a54024f12",
       "version": 1
     },
     "generic_module": {
-      "originalId": "0x328c06a01d74d6433aadb13e2aaa19c9d4355d7c86576bfafa3a5d85847be264",
-      "publishedAt": "0x328c06a01d74d6433aadb13e2aaa19c9d4355d7c86576bfafa3a5d85847be264",
-      "upgradeCap": "0x2f457af85739fcea3ce4487fe1f0d79c17646d808a23853b5d4dd7fef8f39b98",
+      "originalId": "0xf83c563ef1597153bb123e95ce93aba02c50edabdffc710f341d2b268610986b",
+      "publishedAt": "0xf83c563ef1597153bb123e95ce93aba02c50edabdffc710f341d2b268610986b",
+      "upgradeCap": "0xc594b01c29056d39108605abbb8e1249eefe7b5700f6c9ad7606b13756bcaad3",
       "version": 1
     },
     "killmail": {
-      "originalId": "0x5f7ec6a695c5782fa07c6d1daa20564af0c36e5dd633d7e2a58db0ff2af71745",
-      "publishedAt": "0x5f7ec6a695c5782fa07c6d1daa20564af0c36e5dd633d7e2a58db0ff2af71745",
-      "upgradeCap": "0x3bfd5b3ff51955fab254370d7e81ddd2a45185a460d8d814f1a56b4c0f014aa8",
+      "originalId": "0xaf4a7b8fcd22f162ee94f3a9931e9ee4a6b7315d7768cee0cbfb128044997ae9",
+      "publishedAt": "0xaf4a7b8fcd22f162ee94f3a9931e9ee4a6b7315d7768cee0cbfb128044997ae9",
+      "upgradeCap": "0xd42ad501d8a6802140d3c333e28ac97313eaf23075f59c5b93673d04698f193f",
       "version": 1
     }
   },
   "sharedObjects": {
     "objectRegistry": {
-      "id": "0x658259b5e8e1b9c892194ae34e70cd89c3e1d44cc10949e0fcdb6452836a39c2",
+      "id": "0x5f37847fa09649a8a2722568fadf9e81cd73cb42d9a2833af6478362186e3718",
       "initialSharedVersion": "1",
-      "type": "0x0d61cf6c0432f1a645d94bcdc8a1fc466de989596f4fefe3bb646ba26f4452f3::object_registry::ObjectRegistry"
+      "type": "0x32f79256ef545d46d3364ec7384f26a5f6bb668517d0f08048ca6efdab5d86b4::object_registry::ObjectRegistry"
     },
     "adminAcl": {
-      "id": "0xa152f488dae61f731b6826c4bb769048489edebed230c46fd6a6cc8153146c74",
+      "id": "0xf8bdba06b7935a6bd4eb5b48be6e28d7757c1cb6d82558d5d02f4a924b679641",
       "initialSharedVersion": "1",
-      "type": "0x0d61cf6c0432f1a645d94bcdc8a1fc466de989596f4fefe3bb646ba26f4452f3::admin_service::AdminACL"
+      "type": "0x32f79256ef545d46d3364ec7384f26a5f6bb668517d0f08048ca6efdab5d86b4::admin_service::AdminACL"
     },
     "variantRegistry": {
-      "id": "0xc7fa9c3e4fcda71fdb8e1e04fc92b1314151f0e63494f4651711aef3bcf4ab93",
+      "id": "0x1ac7751ee708fe2a0e42917e8d9a18b032170c946d4b7882c74eed2533d8a7c5",
       "initialSharedVersion": "1",
-      "type": "0x8b97a00839aa3586a4fd6126762ddff0773e177b1d4adea6a8a392798edcdc47::variant::VariantRegistry"
+      "type": "0xddf28779994be45e87c7a943e670e79d225e96b0559b806c69ab6603e56a982e::variant::VariantRegistry"
     },
     "killmailRegistry": {
-      "id": "0x294277328956b720f4ee21aa134a1e1646d7e89007be7d989104923d082aaa69",
+      "id": "0x609208d3a65308a9029cc97cecfb8b0b76f55bfb75bcb01ea713a4b077871c3b",
       "initialSharedVersion": "1",
-      "type": "0x5f7ec6a695c5782fa07c6d1daa20564af0c36e5dd633d7e2a58db0ff2af71745::registry::KillmailRegistry"
+      "type": "0xaf4a7b8fcd22f162ee94f3a9931e9ee4a6b7315d7768cee0cbfb128044997ae9::registry::KillmailRegistry"
     }
   },
   "mvr": {
     "core": {
       "appCap": "0xfa162cc9318dba582f60c76a4297a4d1e6fab1ec543c1a6b90ede4e127f7d37e",
       "name": "@evefrontier/world-core-test",
-      "packageInfo": "0xbc216d8be20d12b51dc06ed304a7d8688f70d550f1fe3ed3ea425d6f7198a006"
+      "packageInfo": "0xf8aaa786f71c11963deae3bbc84e4e00754d2cfaacc1e4d1c435aafe4c6deedc"
     },
     "character": {
       "appCap": "0x99ba045c099917aa44c9e74c92b2fff082e510acf1d2864e30b652b984e73ffa",
       "name": "@evefrontier/world-character-test",
-      "packageInfo": "0x7d37a4e42cc157818f1b928fff1cdc458693387e30ecb2315a5c819828b53608"
+      "packageInfo": "0x9b8f2fb6b5f6fe8aee67df9dc291b0bf6a17761fe0a71613736e6bc5873880a3"
     },
     "inventory": {
       "appCap": "0x071e71571324ec6c24acbbaaa4286dab2cce2c44412664b7b69f0c7d7f1a62d0",
       "name": "@evefrontier/world-inventory-test",
-      "packageInfo": "0x7e10e6f286eebcc947ec0a86fefb6bb3eaf902926c683de35c27e84d065b3e28"
+      "packageInfo": "0xcddb0ecfb365851afda8ed6152b34c857e57bb2a168e146f93e9f751ca41170e"
     },
     "metadata": {
       "appCap": "0x82667a82334aa161812cb48c42b1eb30a9b6247d1ad023bc9550d4f2bd044790",
       "name": "@evefrontier/world-metadata-test",
-      "packageInfo": "0xa04ece8696696af5db485a75fc940e1b3bc09229591b8422a38e89aeea6cd16c"
+      "packageInfo": "0x2ac24b046a29b7de88cbb63cca51ba80dc2cce10a7450fa6f51d2446e1065f3a"
     },
     "creation": {
       "appCap": "0x92d1d81df2340b06a1e45de1f0eaa22b14f0dad877eb8b3b63a8d7f8eae0567e",
       "name": "@evefrontier/world-creation-test",
-      "packageInfo": "0x1ec0b0dca8484c681a169ef3efa49189989a548b669c6a4a80c92dd09cada5b8"
+      "packageInfo": "0x343e587f23c22984ef44c312651802050c02197a6cbbfac647b074aea8acaf99"
     },
     "variant": {
       "appCap": "0x5ed8d0233b0dbf0d46f9923f6e56c891591fa7d31b240bfa4e5766b2c0df4238",
       "name": "@evefrontier/world-variant-test",
-      "packageInfo": "0x0f181917a27b7b2ed2338afea32aa92ae2066090b0b833ca3ef146b7ec3af1de"
+      "packageInfo": "0xc6cc7178f01259cd20563ab7420c48c87b5e9c612306598ddc2abc6eb0490ee6"
     },
     "power": {
       "appCap": "0xf288193ed2a7bf68c35f80a47c957376dbc0734e8379918c91714c0781b94ea2",
       "name": "@evefrontier/world-power-test",
-      "packageInfo": "0xc71b0df05b1f32bc3bff4860cf1f6f2e2a53b893d675c6cc6c93de91e4239af8"
+      "packageInfo": "0x48dee22d55c5029c835eabc744626665d381fd59a232db74c69095221c3215f2"
     },
     "generic_module": {
       "appCap": "0xf2bea1754c36903457162aea74cd554fdf786fc9955e1e318dfd20b06ec2f291",
       "name": "@evefrontier/world-generic-module-test",
-      "packageInfo": "0xa0f9ac56f30d999b8b31820a4ca3f417707c825ab2e20ac580d79b56e1fad391"
+      "packageInfo": "0x0040253e3de421e295770683b4f6ccaeea48ef8db4c626b72eada6d41566f661"
     },
     "killmail": {
       "appCap": "0xb588d1b57d0e9c193b6cc46394346fd527c94c2c8a2ad64d1671d565f8bbe69f",
       "name": "@evefrontier/world-killmail-test",
-      "packageInfo": "0x164381c60799352c3effab947f397023f5fe5b55658de33f1b11d3439d0f9e30"
+      "packageInfo": "0x6e78f715bde879ea76288751cd6fa729bbe223d4f493aacd7bbb5cebe909b4cd"
     }
   }
 }

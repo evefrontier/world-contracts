@@ -6,11 +6,11 @@ import type {
 } from '@mysten/sui/transactions'
 import { mvrName } from '../config/env.js'
 import type { WorldConfig } from '../config/types.js'
+import { type AccessProof, satisfyAccess } from './access.js'
 import {
   completeRequest,
   interact,
   verifyAdmin,
-  verifyOwner,
   verifySponsor,
 } from './core.js'
 
@@ -390,14 +390,6 @@ export function assertFits(
   })
 }
 
-/** Satisfied by `shutDown`; add it as the `shut_down` admin action. */
-export function shutDownRequirement(
-  tx: Transaction,
-  config: WorldConfig,
-): TransactionResult {
-  return tx.moveCall({ target: grid(config, 'shut_down_requirement') })
-}
-
 /** Satisfied by `withdrawFuel`; add it as the `withdraw_fuel` admin action. */
 export function withdrawFuelRequirement(
   tx: Transaction,
@@ -507,15 +499,15 @@ export interface DepositFuelArgs {
 
 /**
  * Load fuel into one bay; its stats blend by amount, its containment burden by max. An empty bay locks to
- * the variant's type until it runs dry; another type or zero impulse aborts. The owner's `ownerCap`
- * authorizes the deposit, and the gas sponsor must be on `AdminACL`.
+ * the variant's type until it runs dry; another type or zero impulse aborts. `access` meets `Refuel`,
+ * and the gas sponsor must be on `AdminACL`.
  */
 export function depositFuel(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
-  ownerCap: string | TransactionArgument,
+  access: AccessProof,
   args: DepositFuelArgs,
 ): void {
   tx.moveCall({
@@ -529,12 +521,12 @@ export function depositFuel(
       tx.object.clock(),
     ],
   })
-  verifyOwner(tx, config, entity, request, ownerCap)
+  satisfyAccess(tx, config, entity, request, access)
   verifySponsor(tx, config, request)
 }
 
 /**
- * Switch the grid on or off. Owner-gated. Switching on after a trip is the
+ * Switch the grid on or off. Needs its permission (owner cap or policy). Switching on after a trip is the
  * only way back; if the desired Firm load still doesn't fit, it trips again.
  */
 export function setPowerGrid(
@@ -542,26 +534,26 @@ export function setPowerGrid(
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
-  ownerCap: string | TransactionArgument,
+  access: AccessProof,
   on: boolean,
 ): void {
   tx.moveCall({
     target: grid(config, 'set_power_grid'),
     arguments: [entity, request, tx.pure.bool(on), tx.object.clock()],
   })
-  verifyOwner(tx, config, entity, request, ownerCap)
+  satisfyAccess(tx, config, entity, request, access)
 }
 
 /**
  * Switch an offline Generator to burn `fuelType`, one of its selectable types.
- * It changes nothing until the Generator comes back online. Owner-gated.
+ * It changes nothing until the Generator comes back online. Needs its permission (owner cap or policy).
  */
 export function setGeneratorFuelType(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
-  ownerCap: string | TransactionArgument,
+  access: AccessProof,
   generatorId: bigint,
   fuelType: bigint,
 ): void {
@@ -574,16 +566,16 @@ export function setGeneratorFuelType(
       tx.pure.u64(fuelType),
     ],
   })
-  verifyOwner(tx, config, entity, request, ownerCap)
+  satisfyAccess(tx, config, entity, request, access)
 }
 
-/** Bring a Generator online or offline. Owner-gated. */
+/** Bring a Generator online or offline. Needs its permission (owner cap or policy). */
 export function setGenerator(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
-  ownerCap: string | TransactionArgument,
+  access: AccessProof,
   generatorId: bigint,
   online: boolean,
 ): void {
@@ -597,16 +589,16 @@ export function setGenerator(
       tx.object.clock(),
     ],
   })
-  verifyOwner(tx, config, entity, request, ownerCap)
+  satisfyAccess(tx, config, entity, request, access)
 }
 
-/** Bring a fuel bay online or offline. An offline bay keeps its fuel. Owner-gated. */
+/** Bring a fuel bay online or offline. An offline bay keeps its fuel. Needs its permission (owner cap or policy). */
 export function setFuelBay(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
-  ownerCap: string | TransactionArgument,
+  access: AccessProof,
   fuelBayId: bigint,
   online: boolean,
 ): void {
@@ -620,27 +612,7 @@ export function setFuelBay(
       tx.object.clock(),
     ],
   })
-  verifyOwner(tx, config, entity, request, ownerCap)
-}
-
-/**
- * Shut the creation down when it loses its Shell: clear every module's intent
- * and take every generator and bay offline. Call it in the same transaction as
- * the Layout edit that removes the Shell. Needs the `shut_down` admin action
- * (`shutDownRequirement`). Admin-gated.
- */
-export function shutDown(
-  tx: Transaction,
-  config: WorldConfig,
-  entity: TransactionArgument,
-): void {
-  const request = interact(tx, config, entity, 'shut_down')
-  tx.moveCall({
-    target: grid(config, 'shut_down'),
-    arguments: [entity, request, tx.object.clock()],
-  })
-  verifyAdmin(tx, config, request)
-  completeRequest(tx, config, entity, request)
+  satisfyAccess(tx, config, entity, request, access)
 }
 
 /**
@@ -701,13 +673,13 @@ export function siphon(
   completeRequest(tx, config, entity, request)
 }
 
-/** Move a connected module into priority group `priority`. Grants ignore it in v1. Owner-gated. */
+/** Move a connected module into priority group `priority`. Grants ignore it in v1. Needs its permission (owner cap or policy). */
 export function setPriority(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
-  ownerCap: string | TransactionArgument,
+  access: AccessProof,
   moduleId: bigint,
   priority: bigint,
 ): void {
@@ -721,16 +693,16 @@ export function setPriority(
       tx.object.clock(),
     ],
   })
-  verifyOwner(tx, config, entity, request, ownerCap)
+  satisfyAccess(tx, config, entity, request, access)
 }
 
-/** Set a connected module's desired state. The grid regrants. Owner-gated. */
+/** Set a connected module's desired state. The grid regrants. Needs its permission (owner cap or policy). */
 export function setDesiredState(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
   request: TransactionArgument,
-  ownerCap: string | TransactionArgument,
+  access: AccessProof,
   moduleId: bigint,
   online: boolean,
 ): void {
@@ -744,7 +716,7 @@ export function setDesiredState(
       tx.object.clock(),
     ],
   })
-  verifyOwner(tx, config, entity, request, ownerCap)
+  satisfyAccess(tx, config, entity, request, access)
 }
 
 /** Fuel in online bays now, with burn since the last settle applied. */

@@ -2,7 +2,7 @@
 /// connects it to the grid. Borrows the grid and asks `power_grid` to write capacity.
 module power::grid_generator;
 
-use core::{access_cap, entity::Entity, request::Request, requirement::Requirement};
+use core::{access, entity::Entity, request::Request, requirement::Requirement};
 use power::{generator, power_grid};
 use std::string::String;
 use sui::{bcs, clock::Clock, event};
@@ -35,6 +35,11 @@ const ESameFuelType: vector<u8> = b"Generator already burns this fuel type";
 const EGeneratorOnline: vector<u8> = b"Switch the Generator offline before changing its fuel type";
 #[error(code = 13)]
 const ETooManyGenerators: vector<u8> = b"Power grid has reached its maximum installed generators";
+
+// === Structs ===
+
+/// Permission to switch a generator or its fuel type (ADR 0007).
+public struct OperateGenerator() has drop;
 
 // === Events ===
 
@@ -141,8 +146,7 @@ public fun uninstall(
 }
 
 /// Move Generator `generator_id` from `from` to `to`, keeping its stats, so its
-/// output leaves `from`'s capacity and joins `to`'s. It stays online only if `to`
-/// has a Shell aboard.
+/// output leaves `from`'s capacity and joins `to`'s, keeping its online state.
 /// Admin-gated: returns `from`'s request, then `to`'s.
 public fun migrate(
     from: &mut Entity,
@@ -168,7 +172,7 @@ public fun migrate(
         clock,
         ctx,
     );
-    if (state.online() && power_grid::has_shell(to)) {
+    if (state.online()) {
         let entity_id = to.id();
         let grid = power_grid::grid_mut(to);
         grid.set_generator_online(generator_id, true);
@@ -179,7 +183,7 @@ public fun migrate(
 }
 
 /// Bring a Generator online or offline. Settles before capacity changes,
-/// because burn depends on which Generators run. Needs a Shell aboard.
+/// because burn depends on which Generators run.
 public fun set_generator(
     entity: &mut Entity,
     req: &mut Request,
@@ -187,7 +191,6 @@ public fun set_generator(
     online: bool,
     clock: &Clock,
 ) {
-    power_grid::assert_shell(entity);
     let entity_id = entity.id();
     let (_requirement, mut frame, grid) = power_grid::take_grid(
         entity,
@@ -202,12 +205,12 @@ public fun set_generator(
     grid.set_generator_online(generator_id, online);
     event::emit(GeneratorToggled { entity_id, generator_id, online });
     grid.regrant(entity_id);
-    frame.require(access_cap::owner_requirement());
+    frame.require(access::requirement<OperateGenerator>());
     req.enqueue(frame);
 }
 
 /// Switch an offline Generator to burn `fuel_type`, one of its selectable
-/// types. It changes nothing until the Generator comes back online. Owner-gated.
+/// types. It changes nothing until the Generator comes back online.
 public fun set_generator_fuel_type(
     entity: &mut Entity,
     req: &mut Request,
@@ -227,7 +230,7 @@ public fun set_generator_fuel_type(
     assert!(state.generator_fuel_type() != fuel_type, ESameFuelType);
     grid.set_generator_fuel_type(generator_id, fuel_type);
     event::emit(GeneratorFuelTypeChanged { entity_id, generator_id, fuel_type });
-    frame.require(access_cap::owner_requirement());
+    frame.require(access::requirement<OperateGenerator>());
     req.enqueue(frame);
 }
 

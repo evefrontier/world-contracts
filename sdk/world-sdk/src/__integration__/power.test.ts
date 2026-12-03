@@ -36,7 +36,6 @@ import {
   loadLocalnetWorld,
   mintAccessCap,
   readBalance,
-  seatShell,
   signer,
 } from './helpers.js'
 
@@ -96,7 +95,6 @@ describe('power grid powers an inventory (localnet)', () => {
       componentId: FUEL_ID,
       capacity: 1000n * POWER_SCALE,
     })
-    seatShell(installTx, config, installEntity)
     await expectSuccess(client, installTx)
 
     const capId = await mintAccessCap(client, config, {
@@ -239,10 +237,17 @@ describe('power grid powers an inventory (localnet)', () => {
         bridgeInItemsRequest,
         tx.object(capId),
       )
-      gameItemToChain(tx, config, bridgeEntity, bridgeInItemsRequest, {
-        variant: itemVariantId,
-        quantity: 10n,
-      })
+      gameItemToChain(
+        tx,
+        config,
+        bridgeEntity,
+        bridgeInItemsRequest,
+        tx.object(capId),
+        {
+          variant: itemVariantId,
+          quantity: 10n,
+        },
+      )
       completeRequest(tx, config, bridgeEntity, bridgeInItemsRequest)
       return tx
     }

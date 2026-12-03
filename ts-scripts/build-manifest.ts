@@ -167,6 +167,13 @@ function main(): void {
     )
     process.exit(1)
   }
+  // The SDK exposes chainId as-is, so it must be the network's hex chain identifier.
+  if (!/^[0-9a-f]{8}$/.test(chainId)) {
+    console.error(
+      `chainId must be 8 hex characters (e.g. 4c78adac), got: ${chainId}`,
+    )
+    process.exit(1)
+  }
 
   const existingPath = join(deployDir, 'world.json')
   const existing: Partial<Manifest> = existsSync(existingPath)

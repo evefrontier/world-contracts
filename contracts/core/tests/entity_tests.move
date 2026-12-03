@@ -37,6 +37,7 @@ fun new_sets_initial_fields() {
         let mut registry = take_registry(&scenario);
         let acl = take_acl(&scenario);
         let (mut e, mut req) = entity::new(&mut registry, 1, tenant());
+        assert!(req.action().is_none());
         admin_service::verify_admin(&mut req, &acl, scenario.ctx());
         e.complete_request(req);
 
@@ -518,6 +519,7 @@ fun interact_falls_back_to_owner_action() {
 
     // No admin action has this name, so the owner's action is used.
     let req = e.interact(string::utf8(b"act"), scenario.ctx());
+    assert!(req.action() == option::some(string::utf8(b"act")));
     e.complete_request(req);
 
     ts::return_to_sender(&scenario, cap);
@@ -905,6 +907,10 @@ fun delete_shared_entity() {
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     e.delete(req, ticket);
     ts::return_shared(acl);
+
+    // Every DF goes with the entity, the policy included: 6 if it were left behind.
+    let effects = ts::next_tx(&mut scenario, @0xA);
+    assert!(effects.deleted().length() == 7);
     scenario.end();
 }
 
