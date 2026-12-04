@@ -280,6 +280,10 @@ public struct Siphon() has drop;
 /// `grid_fuel::admin_deposit_fuel`, without the owner. The frame then requires the admin.
 public struct AdminDepositFuel() has drop;
 
+/// Marker for the service setting a module's desired state with
+/// `grid_load::admin_set_desired_state`, without the owner. The frame then requires the admin.
+public struct AdminSetDesiredState() has drop;
+
 /// The owner's overload pre-filter. Put after a grid operation in an action
 /// (`set_desired_state`, `set_generator`, ...), it aborts the whole transaction
 /// if the desired Firm load no longer fits, so the grid doesn't trip.
@@ -440,6 +444,11 @@ public fun siphon_requirement(): Requirement {
 /// Requirement satisfied by `grid_fuel::admin_deposit_fuel`; one per call.
 public fun admin_deposit_fuel_requirement(): Requirement {
     requirement::from_config(option::some(component_id()), AdminDepositFuel())
+}
+
+/// Requirement satisfied by `grid_load::admin_set_desired_state`; one per call.
+public fun admin_set_desired_state_requirement(): Requirement {
+    requirement::from_config(option::some(component_id()), AdminSetDesiredState())
 }
 
 public fun manage_stash_requirement(): Requirement {
@@ -1292,6 +1301,10 @@ public(package) fun siphon_permit(): Permit<Siphon> {
 
 public(package) fun admin_deposit_fuel_permit(): Permit<AdminDepositFuel> {
     internal::permit<AdminDepositFuel>()
+}
+
+public(package) fun admin_set_desired_state_permit(): Permit<AdminSetDesiredState> {
+    internal::permit<AdminSetDesiredState>()
 }
 
 public(package) fun stash_fuel(grid: &mut PowerGrid, fuel_bay_id: u64, fuel: Fuel) {

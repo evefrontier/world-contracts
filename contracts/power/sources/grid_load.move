@@ -5,7 +5,7 @@
 /// since both take its `Permit<Module>`.
 module power::grid_load;
 
-use core::{access, entity::Entity, request::Request, requirement::Requirement};
+use core::{access, admin_service, entity::Entity, request::Request, requirement::Requirement};
 use power::power_grid::{Self, DrawKind, ModulePowerSpec, PowerGrid};
 use std::internal::Permit;
 use sui::{bcs, clock::Clock, event};
@@ -58,7 +58,7 @@ public struct PriorityChanged has copy, drop {
     priority: u64,
 }
 
-/// The owner set a module's desired state.
+/// A module's desired state was set, by the owner or the admin.
 public struct DesiredStateChanged has copy, drop {
     entity_id: ID,
     module_id: u64,
@@ -185,12 +185,29 @@ public fun set_desired_state(
         req,
         power_grid::operate_grid_permit(),
     );
-    grid.assert_module_connected(module_id);
-    grid.settle(clock);
-    grid.set_module_desired_online(module_id, online);
-    grid.regrant(entity_id);
-    event::emit(DesiredStateChanged { entity_id, module_id, online });
+    apply_desired_state(grid, entity_id, module_id, online, clock);
     frame.require(access::requirement<OperateModule>());
+    req.enqueue(frame);
+}
+
+/// Set a connected module's desired state without the owner, e.g. to start a
+/// new creation online. Takes the next `admin_set_desired_state_requirement`,
+/// and the frame then requires the admin.
+public fun admin_set_desired_state(
+    entity: &mut Entity,
+    req: &mut Request,
+    module_id: u64,
+    online: bool,
+    clock: &Clock,
+) {
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_desired_state_permit(),
+    );
+    apply_desired_state(grid, entity_id, module_id, online, clock);
+    frame.require(admin_service::admin_requirement());
     req.enqueue(frame);
 }
 
@@ -212,6 +229,21 @@ public fun assert_online(entity: &mut Entity, req: &mut Request, clock: &Clock) 
 }
 
 // === Private Functions ===
+
+/// Settle, set the module's desired state, regrant and emit `DesiredStateChanged`.
+fun apply_desired_state(
+    grid: &mut PowerGrid,
+    entity_id: ID,
+    module_id: u64,
+    online: bool,
+    clock: &Clock,
+) {
+    grid.assert_module_connected(module_id);
+    grid.settle(clock);
+    grid.set_module_desired_online(module_id, online);
+    grid.regrant(entity_id);
+    event::emit(DesiredStateChanged { entity_id, module_id, online });
+}
 
 /// Abort if a module's grant is short of an `OnlineRequirement`.
 fun enforce_online(requirement: &Requirement, grid: &PowerGrid) {
