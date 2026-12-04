@@ -43,8 +43,9 @@ const id = deriveObjectId(config, { id: 7n, tenant: "my-tenant" });
 
 ## Versioning
 
-Manual semver. Each release states which contract release it supports — a
-breaking Move ABI change is a breaking SDK release.
+The SDK version follows the `world-contracts` release tag: `vX.Y.Z` publishes
+`X.Y.Z` (see [releasing](../../docs/releasing.md#publishing-the-sdk)). A breaking
+Move ABI change is a breaking SDK release.
 
 ## License
 
