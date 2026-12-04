@@ -354,11 +354,11 @@ public struct DrawChanged has copy, drop {
 
 // === Public Functions ===
 
-/// Install the grid, off and empty. Admin-gated.
-public fun install(entity: &mut Entity, clock: &Clock, ctx: &mut TxContext): Request {
+/// Install the grid, empty, switched `on` or off. Admin-gated.
+public fun install(entity: &mut Entity, on: bool, clock: &Clock, ctx: &mut TxContext): Request {
     let entity_id = entity.id();
     let grid = PowerGrid {
-        on_at_last_settled: false,
+        on_at_last_settled: on,
         last_settled_ms: clock.timestamp_ms(),
         modules: vec_map::empty(),
         generators: vec_map::empty(),
@@ -374,6 +374,7 @@ public fun install(entity: &mut Entity, clock: &Clock, ctx: &mut TxContext): Req
         ctx,
     );
     event::emit(PowerGridInstalled { entity_id, component_id: component_id() });
+    if (on) event::emit(PowerToggled { entity_id, on });
     req
 }
 

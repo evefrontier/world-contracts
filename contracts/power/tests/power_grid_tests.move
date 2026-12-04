@@ -52,7 +52,7 @@ fun grid_only_entity(scenario: &mut ts::Scenario): ID {
     let acl = take_acl(scenario);
     let mut entity = claim(&mut registry, &acl, 4, scenario.ctx());
     let clock = clock::create_for_testing(scenario.ctx());
-    let mut req = power_grid::install(&mut entity, &clock, scenario.ctx());
+    let mut req = power_grid::install(&mut entity, false, &clock, scenario.ctx());
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     clock.destroy_for_testing();
@@ -142,7 +142,7 @@ fun install_grid_after_claim() {
     let acl = take_acl(&scenario);
     let mut entity = claim(&mut registry, &acl, 5, scenario.ctx());
     assert!(!entity.has_component(power_grid::component_id()));
-    let mut req = power_grid::install(&mut entity, &clock, scenario.ctx());
+    let mut req = power_grid::install(&mut entity, false, &clock, scenario.ctx());
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     assert!(entity.has_component(power_grid::component_id()));

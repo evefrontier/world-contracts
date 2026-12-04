@@ -147,7 +147,7 @@ public struct InventoryMigrated has copy, drop {
 /// Build and install the storage component under `component_id` with the
 /// Inventory's volume `capacity` in nano-m³. `name` is an optional display label and is not
 /// unique. The power fields are the spec the Inventory connects to the Creation's
-/// power grid with. Aborts if the grid is not installed.
+/// power grid with; it starts desired `online` or offline. Aborts if the grid is not installed.
 public fun install(
     entity: &mut Entity,
     component_id: u64,
@@ -158,6 +158,7 @@ public fun install(
     draw_kind: DrawKind,
     priority: u64,
     line_loss: u64,
+    online: bool,
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
@@ -177,7 +178,7 @@ public fun install(
         priority,
         line_loss,
     );
-    grid_load::connect<Inventory>(entity, component_id, power, inventory_permit(), clock);
+    grid_load::connect<Inventory>(entity, component_id, power, online, inventory_permit(), clock);
     event::emit(InventoryInstalled {
         entity_id,
         component_id,

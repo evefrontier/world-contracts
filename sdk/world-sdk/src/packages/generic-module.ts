@@ -25,6 +25,8 @@ export interface InstallGenericModuleArgs {
   name?: string | null
   data: Iterable<number>
   power?: ModulePowerSpec
+  /** Start desired online; defaults to desired offline. */
+  online?: boolean
 }
 
 export function installGenericModule(
@@ -42,6 +44,7 @@ export function installGenericModule(
       tx.pure.option('string', args.name ?? null),
       tx.pure.vector('u8', [...args.data]),
       ...modulePowerArguments(tx, config, args.power ?? DESIRED_OFFLINE_MODULE),
+      tx.pure.bool(args.online ?? false),
       tx.object.clock(),
     ],
   })
