@@ -5,7 +5,13 @@ module power::install_state_tests;
 use core::{admin_service, entity::Entity, test_helpers::{claim, setup, take_acl, take_registry}};
 use power::{
     grid_scenario::{
+        admin_deposit,
         draw,
+        enable_admin_deposit,
+        fuel_capacity,
+        impulse,
+        kg,
+        starting_units,
         firm_power,
         fuel_type,
         generator_id,
@@ -145,6 +151,46 @@ fun firm_module_online_without_capacity_trips_grid() {
     install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(DRAW), true, &clock);
     assert!(!grid_on(&mut scenario, entity_id));
     assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == 0);
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// The admin alone brings a new creation online: grid installed on, bay
+/// installed online and filled through the admin deposit, then a Generator and a
+/// Firm module installed online. The entity has no owner access minted.
+#[test]
+fun admin_only_startup_powers_module() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = new_grid(&mut scenario, 7, true, &clock);
+    install_fuel_in_state(&mut scenario, entity_id, NEW_BAY, fuel_capacity() * kg(), true, &clock);
+    enable_admin_deposit(&mut scenario, entity_id);
+    admin_deposit(
+        &mut scenario,
+        admin(),
+        entity_id,
+        NEW_BAY,
+        fuel_type(),
+        starting_units(),
+        impulse(),
+        &clock,
+    );
+    install_generator_in_state(
+        &mut scenario,
+        entity_id,
+        generator_id(0),
+        fuel_type(),
+        vector[],
+        OUTPUT,
+        IMPULSE_LIMIT,
+        volatility_limit(),
+        true,
+        &clock,
+    );
+    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(DRAW), true, &clock);
+    assert!(grid_on(&mut scenario, entity_id));
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == DRAW);
     clock.destroy_for_testing();
     scenario.end();
 }
