@@ -101,6 +101,8 @@ export interface InstallInventoryArgs {
   name?: string | null
   capacity: bigint
   power?: ModulePowerSpec
+  /** Start desired online; defaults to desired offline. */
+  online?: boolean
 }
 
 /** Install an inventory component on `entity` and close its admin-gated request. */
@@ -119,6 +121,7 @@ export function installInventory(
       tx.pure.option('string', args.name ?? null),
       tx.pure.u64(args.capacity),
       ...modulePowerArguments(tx, config, args.power ?? DESIRED_OFFLINE_MODULE),
+      tx.pure.bool(args.online ?? false),
       tx.object.clock(),
     ],
   })

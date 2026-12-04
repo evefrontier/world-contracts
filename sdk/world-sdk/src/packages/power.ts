@@ -83,15 +83,16 @@ export function modulePowerArguments(
 
 // === Install ===
 
-/** Install the power grid (off, empty) and close its admin-gated request. */
+/** Install the power grid, empty and switched `on` (default off), and close its admin-gated request. */
 export function installPowerGrid(
   tx: Transaction,
   config: WorldConfig,
   entity: TransactionArgument,
+  on = false,
 ): void {
   const request = tx.moveCall({
     target: grid(config, 'install'),
-    arguments: [entity, tx.object.clock()],
+    arguments: [entity, tx.pure.bool(on), tx.object.clock()],
   })
   verifyAdmin(tx, config, request)
   completeRequest(tx, config, entity, request)
@@ -124,9 +125,11 @@ export interface InstallGeneratorArgs {
   impulseLimit: bigint
   /** Volatility that gives full rated output, at `POWER_SCALE`. */
   volatilityLimit: bigint
+  /** Start online; defaults to offline. */
+  online?: boolean
 }
 
-/** Install a Generator and connect it to the grid, offline. Admin-gated. */
+/** Install a Generator and connect it to the grid, online or offline (default). Admin-gated. */
 export function installGenerator(
   tx: Transaction,
   config: WorldConfig,
@@ -144,6 +147,7 @@ export function installGenerator(
       tx.pure.u64(args.maxOutputMw),
       tx.pure.u64(args.impulseLimit),
       tx.pure.u64(args.volatilityLimit),
+      tx.pure.bool(args.online ?? false),
       tx.object.clock(),
     ],
   })
@@ -158,9 +162,11 @@ export interface InstallFuelBayArgs {
   capacity: bigint
   /** At `POWER_SCALE`; defaults to `0n`. Stored only; deposits are not checked against it yet. */
   containmentRating?: bigint
+  /** Start online; defaults to offline. */
+  online?: boolean
 }
 
-/** Install an empty fuel bay, offline. Admin-gated. */
+/** Install an empty fuel bay, online or offline (default). Admin-gated. */
 export function installFuelBay(
   tx: Transaction,
   config: WorldConfig,
@@ -175,6 +181,7 @@ export function installFuelBay(
       tx.pure.option('string', args.name ?? null),
       tx.pure.u64(args.capacity),
       tx.pure.u64(args.containmentRating ?? 0n),
+      tx.pure.bool(args.online ?? false),
       tx.object.clock(),
     ],
   })
@@ -267,7 +274,7 @@ export function moveStash(
   stashLoad(tx, config, to, takeStash(tx, config, from, fuelBayId))
 }
 
-/** Install a fuel bay holding `load`, its own fuel from `takeStash`, offline. Admin-gated. */
+/** Install a fuel bay holding `load`, its own fuel from `takeStash`, online or offline (default). Admin-gated. */
 export function installFuelBayWithLoad(
   tx: Transaction,
   config: WorldConfig,
@@ -284,6 +291,7 @@ export function installFuelBayWithLoad(
       tx.pure.u64(args.capacity),
       tx.pure.u64(args.containmentRating ?? 0n),
       load,
+      tx.pure.bool(args.online ?? false),
       tx.object.clock(),
     ],
   })

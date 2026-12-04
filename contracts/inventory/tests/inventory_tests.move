@@ -116,7 +116,7 @@ fun build_entity_with_inventory(
 fun install_grid(scenario: &mut ts::Scenario, e: &mut Entity, acl: &AdminACL) {
     if (e.has_component(power_grid::component_id())) return;
     let clock = clock::create_for_testing(scenario.ctx());
-    let mut req = power_grid::install(e, &clock, scenario.ctx());
+    let mut req = power_grid::install(e, false, &clock, scenario.ctx());
     admin_service::verify_admin(&mut req, acl, scenario.ctx());
     e.complete_request(req);
     clock.destroy_for_testing();
@@ -145,6 +145,7 @@ fun install_inventory(
         power_grid::firm(),
         0,
         0,
+        false,
         &clock,
         scenario.ctx(),
     );
@@ -461,6 +462,7 @@ fun power_inventory(scenario: &mut ts::Scenario, entity_id: ID, owner: address) 
         grid_scenario::mw(10),
         100_000_000_000,
         5_000_000_000,
+        false,
         &clock,
         scenario.ctx(),
     );
@@ -472,6 +474,7 @@ fun power_inventory(scenario: &mut ts::Scenario, entity_id: ID, owner: address) 
         option::none(),
         1_000 * grid_scenario::kg(),
         0,
+        false,
         &clock,
         scenario.ctx(),
     );
@@ -1518,6 +1521,7 @@ fun install_without_grid_aborts() {
         power_grid::firm(),
         0,
         0,
+        false,
         &clock,
         scenario.ctx(),
     );

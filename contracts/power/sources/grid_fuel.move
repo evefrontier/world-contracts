@@ -158,7 +158,7 @@ public struct FuelAdded has copy, drop {
 // === Public Functions ===
 
 /// Install a fuel bay of `capacity` (volume, nano-m³) and `containment_rating`
-/// (at `SCALE`), offline. It takes back its stashed fuel if this grid holds any for
+/// (at `SCALE`), `online` or offline. It takes back its stashed fuel if this grid holds any for
 /// `component_id`, else starts empty. Admin-gated. Aborts if the stash exceeds
 /// `capacity`.
 public fun install(
@@ -167,6 +167,7 @@ public fun install(
     name: Option<String>,
     capacity: u64,
     containment_rating: u64,
+    online: bool,
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
@@ -177,12 +178,13 @@ public fun install(
         capacity,
         containment_rating,
         option::none(),
+        online,
         clock,
         ctx,
     )
 }
 
-/// Install a fuel bay holding `load`, offline. `load` must be this bay's fuel
+/// Install a fuel bay holding `load`, `online` or offline. `load` must be this bay's fuel
 /// from the same tenant. Admin-gated. Aborts if the load exceeds `capacity`.
 public fun install_with_fuel(
     entity: &mut Entity,
@@ -191,6 +193,7 @@ public fun install_with_fuel(
     capacity: u64,
     containment_rating: u64,
     load: FuelLoad,
+    online: bool,
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
@@ -202,6 +205,7 @@ public fun install_with_fuel(
         capacity,
         containment_rating,
         option::some(fuel),
+        online,
         clock,
         ctx,
     )
@@ -242,6 +246,7 @@ public fun migrate(
         state.capacity(),
         state.containment_rating(),
         option::some(fuel),
+        false,
         clock,
         ctx,
     );
@@ -552,7 +557,7 @@ fun unpack_for(entity: &Entity, fuel_bay_id: u64, load: FuelLoad): Fuel {
     fuel
 }
 
-/// Install the bay component and connect it to the grid, offline, holding
+/// Install the bay component and connect it to the grid, `online` or offline, holding
 /// `moved` fuel if given, else this grid's stash for it, else nothing.
 fun connect(
     entity: &mut Entity,
@@ -561,6 +566,7 @@ fun connect(
     capacity: u64,
     containment_rating: u64,
     moved: Option<Fuel>,
+    online: bool,
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
@@ -575,8 +581,10 @@ fun connect(
     assert_fits(capacity, &fuel);
     grid.settle(clock);
     grid.connect_fuel_bay(fuel_bay_id, capacity, containment_rating, fuel);
+    if (online) grid.set_bay_online(fuel_bay_id, true);
     grid.regrant(entity_id);
     event::emit(FuelBayAttached { entity_id, fuel_bay_id, capacity, containment_rating });
+    if (online) event::emit(FuelBayToggled { entity_id, fuel_bay_id, online });
     req
 }
 

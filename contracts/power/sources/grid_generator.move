@@ -73,7 +73,7 @@ public struct GeneratorFuelTypeChanged has copy, drop {
 
 // === Public Functions ===
 
-/// Install a Generator burning `fuel_type` and add it to the grid, offline.
+/// Install a Generator burning `fuel_type` and add it to the grid, `online` or offline.
 /// `selectable_fuel_types` is empty for a fixed-type Generator, else lists the
 /// types the owner may switch to, `fuel_type` among them. Limits at `SCALE`.
 /// Admin-gated.
@@ -86,6 +86,7 @@ public fun install(
     max_output_mw: u64,
     impulse_limit: u64,
     volatility_limit: u64,
+    online: bool,
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
@@ -112,6 +113,7 @@ public fun install(
         impulse_limit,
         volatility_limit,
     );
+    if (online) grid.set_generator_online(component_id, true);
     grid.regrant(entity_id);
     event::emit(GeneratorConnected {
         entity_id,
@@ -122,6 +124,7 @@ public fun install(
         impulse_limit,
         volatility_limit,
     });
+    if (online) event::emit(GeneratorToggled { entity_id, generator_id: component_id, online });
     req
 }
 
@@ -169,16 +172,10 @@ public fun migrate(
         state.max_output_mw(),
         state.impulse_limit(),
         state.volatility_limit(),
+        state.online(),
         clock,
         ctx,
     );
-    if (state.online()) {
-        let entity_id = to.id();
-        let grid = power_grid::grid_mut(to);
-        grid.set_generator_online(generator_id, true);
-        grid.regrant(entity_id);
-        event::emit(GeneratorToggled { entity_id, generator_id, online: true });
-    };
     (from_req, to_req)
 }
 
