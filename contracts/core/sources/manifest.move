@@ -6,11 +6,12 @@ module core::manifest;
 
 use core::{
     access_cap::AccessCap,
+    admin_service,
     entity::Entity,
-    request::Request,
+    request::{Self, Request},
     requirement::{Self, Requirement}
 };
-use std::{internal, string::String};
+use std::{internal::{Self, Permit}, string::String};
 use sui::{bcs, event, table::{Self, Table}};
 
 // === Errors ===
@@ -197,6 +198,28 @@ public fun max_characters(): u64 {
     MAX_CHARACTERS
 }
 
+// === Admin Functions ===
+
+// TODO: temporary sponsored path so the game can create manifests for players. It will be
+// removed; this is not the final manifest creation flow.
+
+/// Share a new empty manifest through a game-sponsored transaction. Returns its author
+/// cap and a sponsor-gated `Request`: satisfy it (`admin_service::verify_sponsor`), then
+/// call `complete_sponsored`.
+public fun new_sponsored(name: String, ctx: &mut TxContext): (ManifestCap, Request) {
+    let cap = new(name, ctx);
+    let request = request::new_for(
+        sponsored_permit(),
+        vector[admin_service::sponsor_requirement()],
+    );
+    (cap, request)
+}
+
+/// Finish a `new_sponsored` request once the sponsor check is met.
+public fun complete_sponsored(request: Request) {
+    request.complete_for(sponsored_permit());
+}
+
 // === Package Functions ===
 
 /// True when `cap` edits `manifest`.
@@ -210,6 +233,10 @@ public(package) fun member_manifest_id(requirement: &Requirement): ID {
 }
 
 // === Private Functions ===
+
+fun sponsored_permit(): Permit<Manifest> {
+    internal::permit<Manifest>()
+}
 
 fun assert_author(manifest: &Manifest, cap: &ManifestCap) {
     assert!(manifest.version == VERSION, EWrongVersion);

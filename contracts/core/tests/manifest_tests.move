@@ -97,6 +97,49 @@ fun new_shares_empty_manifest() {
     scenario.end();
 }
 
+// === Sponsored create (temporary) ===
+
+/// `sender` creates a manifest through the sponsored path; returns its id.
+fun create_sponsored(scenario: &mut ts::Scenario, sender: address): ID {
+    ts::next_tx(scenario, sender);
+    let acl = take_acl(scenario);
+    let (cap, mut req) = manifest::new_sponsored(string::utf8(b"members"), scenario.ctx());
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+    manifest::complete_sponsored(req);
+    let manifest_id = cap.manifest_id();
+    transfer::public_transfer(cap, sender);
+    ts::return_shared(acl);
+    manifest_id
+}
+
+#[test]
+fun sponsor_creates_manifest() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    ts::next_tx(&mut scenario, ADMIN);
+    let mut acl = take_acl(&scenario);
+    acl.add_sponsors(vector[AUTHOR], scenario.ctx());
+    ts::return_shared(acl);
+    let manifest_id = create_sponsored(&mut scenario, AUTHOR);
+
+    ts::next_tx(&mut scenario, AUTHOR);
+    let manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let cap = ts::take_from_sender<ManifestCap>(&scenario);
+    assert!(manifest.name() == string::utf8(b"members"));
+    assert!(manifest.cap_id() == object::id(&cap));
+    ts::return_to_sender(&scenario, cap);
+    ts::return_shared(manifest);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = admin_service::EUnauthorizedSponsor)]
+fun sponsored_create_needs_sponsor() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    create_sponsored(&mut scenario, PLAYER);
+    scenario.end();
+}
+
 #[test]
 fun author_adds_removes_and_renames() {
     let mut scenario = ts::begin(ADMIN);
