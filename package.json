@@ -22,7 +22,9 @@
     "*.move": "prettier --plugin=@mysten/prettier-plugin-move --write"
   },
   "dependencies": {
+    "@aws-sdk/credential-providers": "^3.1181.0",
     "@iarna/toml": "^2.2.5",
+    "@mysten/aws-kms-signer": "^0.4.1",
     "@mysten/bcs": "^2.1.4",
     "@mysten/prettier-plugin-move": "^0.5.0",
     "@mysten/sui": "^3.0.1",
