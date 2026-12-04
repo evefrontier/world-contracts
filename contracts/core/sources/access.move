@@ -148,9 +148,29 @@ public fun attach_listed_manifest(
 
 /// Stop following the main manifest; rules are kept. Owner only.
 public fun detach_manifest(entity: &mut Entity, _ctx: &mut TxContext): Request {
-    entity.policy_mut().set_manifest(option::none());
-    event::emit(ManifestDetached { entity_id: entity.id() });
+    detach(entity);
     owner_request(entity)
+}
+
+// TODO: temporary sponsored paths so the game can attach and detach manifests for
+// players. They will be removed; this is not the final manifest flow.
+
+/// `attach_manifest` through a game-sponsored transaction. Owner, game-sponsored.
+public fun attach_manifest_sponsored(
+    entity: &mut Entity,
+    manifest: &Manifest,
+    manifest_cap: &ManifestCap,
+    _ctx: &mut TxContext,
+): Request {
+    assert_author(manifest, manifest_cap);
+    set_main_manifest(entity, object::id(manifest));
+    ownership_request(entity)
+}
+
+/// `detach_manifest` through a game-sponsored transaction. Owner, game-sponsored.
+public fun detach_manifest_sponsored(entity: &mut Entity, _ctx: &mut TxContext): Request {
+    detach(entity);
+    ownership_request(entity)
 }
 
 /// Set the rule for permission `P`, or for `P` on one named action. Owner only.
@@ -276,9 +296,18 @@ fun owner_request(entity: &mut Entity): Request {
 }
 
 fun attach(entity: &mut Entity, manifest_id: ID): Request {
+    set_main_manifest(entity, manifest_id);
+    owner_request(entity)
+}
+
+fun set_main_manifest(entity: &mut Entity, manifest_id: ID) {
     entity.policy_mut().set_manifest(option::some(manifest_id));
     event::emit(ManifestAttached { entity_id: entity.id(), manifest_id });
-    owner_request(entity)
+}
+
+fun detach(entity: &mut Entity) {
+    entity.policy_mut().set_manifest(option::none());
+    event::emit(ManifestDetached { entity_id: entity.id() });
 }
 
 fun put_rule<P>(entity: &mut Entity, action: Option<String>, rule: vector<Requirement>): Request {

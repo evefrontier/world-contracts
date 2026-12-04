@@ -140,6 +140,92 @@ fun other_manifest_cap_cannot_attach() {
     abort
 }
 
+// === Sponsored attach / detach (temporary) ===
+
+fun add_sponsor(scenario: &mut Scenario, sponsor: address) {
+    ts::next_tx(scenario, ADMIN);
+    let mut acl = take_acl(scenario);
+    acl.add_sponsors(vector[sponsor], scenario.ctx());
+    ts::return_shared(acl);
+}
+
+#[test]
+fun sponsor_attaches_then_detaches() {
+    let mut scenario = ts::begin(ADMIN);
+    let (creation_id, _, manifest_id) = world(&mut scenario, false);
+    add_sponsor(&mut scenario, OWNER);
+
+    ts::next_tx(&mut scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    let m = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let manifest_cap = ts::take_from_sender<ManifestCap>(&scenario);
+    let cap = cap_of(&scenario, &e);
+    let acl = take_acl(&scenario);
+
+    let mut req = access::attach_manifest_sponsored(&mut e, &m, &manifest_cap, scenario.ctx());
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+    e.verify_owner(&mut req, &cap);
+    e.complete_request(req);
+    assert!(e.policy().manifest() == option::some(manifest_id));
+
+    let mut req = access::detach_manifest_sponsored(&mut e, scenario.ctx());
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+    e.verify_owner(&mut req, &cap);
+    e.complete_request(req);
+    assert!(e.policy().manifest().is_none());
+
+    ts::return_shared(acl);
+    ts::return_to_sender(&scenario, cap);
+    ts::return_to_sender(&scenario, manifest_cap);
+    ts::return_shared(m);
+    ts::return_shared(e);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = admin_service::EUnauthorizedSponsor)]
+fun sponsored_attach_needs_sponsor() {
+    let mut scenario = ts::begin(ADMIN);
+    let (creation_id, _, manifest_id) = world(&mut scenario, false);
+
+    ts::next_tx(&mut scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    let m = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let manifest_cap = ts::take_from_sender<ManifestCap>(&scenario);
+    let acl = take_acl(&scenario);
+    let mut req = access::attach_manifest_sponsored(&mut e, &m, &manifest_cap, scenario.ctx());
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+    abort
+}
+
+#[test, expected_failure(abort_code = access::ENotAuthor)]
+fun sponsored_attach_needs_author_cap() {
+    let mut scenario = ts::begin(ADMIN);
+    let (creation_id, _, manifest_id) = world(&mut scenario, false);
+
+    ts::next_tx(&mut scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    let m = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let other_cap = manifest::new(string::utf8(b"other"), scenario.ctx());
+    let _req = access::attach_manifest_sponsored(&mut e, &m, &other_cap, scenario.ctx());
+    abort
+}
+
+#[test, expected_failure(abort_code = access_cap::ENotOwner)]
+fun non_owner_cannot_detach_sponsored() {
+    let mut scenario = ts::begin(ADMIN);
+    let (creation_id, _, _) = world(&mut scenario, false);
+    add_sponsor(&mut scenario, PLAYER);
+
+    ts::next_tx(&mut scenario, PLAYER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    let cap = ts::take_from_sender<AccessCap>(&scenario);
+    let acl = take_acl(&scenario);
+    let mut req = access::detach_manifest_sponsored(&mut e, scenario.ctx());
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+    e.verify_owner(&mut req, &cap);
+    abort
+}
+
 #[test]
 fun listed_character_attaches() {
     let mut scenario = ts::begin(ADMIN);
