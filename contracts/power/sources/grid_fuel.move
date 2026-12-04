@@ -398,7 +398,7 @@ public fun set_fuel_bay(
 }
 
 /// Switch a fuel bay online or offline without the owner, e.g. to start a new
-/// creation online. Takes the next `operate_grid_requirement`, and the
+/// creation online. Takes the next `admin_operate_grid_requirement`, and the
 /// frame then requires the admin.
 public fun admin_set_fuel_bay(
     entity: &mut Entity,
@@ -411,7 +411,7 @@ public fun admin_set_fuel_bay(
     let (_requirement, mut frame, grid) = power_grid::take_grid(
         entity,
         req,
-        power_grid::operate_grid_permit(),
+        power_grid::admin_operate_grid_permit(),
     );
     switch_bay(grid, entity_id, fuel_bay_id, online, clock);
     frame.require(admin_service::admin_requirement());

@@ -1,7 +1,7 @@
 #[test_only]
 module power::admin_ops_tests;
 
-use core::{entity::Entity, test_helpers::setup};
+use core::{access, access_cap::AccessCap, admin_service, entity::Entity, test_helpers::setup};
 use power::{
     grid_fuel,
     grid_generator,
@@ -9,17 +9,21 @@ use power::{
     grid_scenario::{
         admin,
         as_admin,
+        as_owner,
         draw,
         enable_admin_action,
         firm_power,
         fuel_bay_id,
         generator_id,
         install_module,
+        operate_action_name,
         owner,
         setup_entity,
+        stranger,
     },
     power_grid
 };
+use std::string;
 use sui::{clock::{Self, Clock}, event, test_scenario as ts};
 
 const MOD_A: u64 = 401;
@@ -30,7 +34,7 @@ const IMPULSE_LIMIT: u64 = 100_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;
 
-/// One admin action on `operate_grid_requirement` serves every `admin_*` grid operation.
+/// One admin action on `admin_operate_grid_requirement` serves every `admin_*` grid operation.
 const ADMIN_OPERATE: vector<u8> = b"admin_operate_grid";
 
 /// A new creation: grid off, one offline Generator of `OUTPUT`, an online fuel
@@ -38,8 +42,30 @@ const ADMIN_OPERATE: vector<u8> = b"admin_operate_grid";
 fun new_creation(scenario: &mut ts::Scenario, clock: &Clock): ID {
     let entity_id = setup_entity(scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], clock);
     install_module(scenario, entity_id, MOD_A, firm_power(DRAW), clock);
-    enable_admin_action(scenario, entity_id, ADMIN_OPERATE, power_grid::operate_grid_requirement());
+    enable_admin_action(
+        scenario,
+        entity_id,
+        ADMIN_OPERATE,
+        power_grid::admin_operate_grid_requirement(),
+    );
     entity_id
+}
+
+/// OWNER edits the policy with `$edit`, signing with the owner cap.
+macro fun owner_edits(
+    $scenario: &mut ts::Scenario,
+    $entity_id: ID,
+    $edit: |&mut Entity, &mut TxContext| -> core::request::Request,
+) {
+    let scenario = $scenario;
+    ts::next_tx(scenario, owner());
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, $entity_id);
+    let cap = ts::take_from_sender<AccessCap>(scenario);
+    let mut req = $edit(&mut entity, scenario.ctx());
+    entity.verify_owner(&mut req, &cap);
+    entity.complete_request(req);
+    ts::return_to_sender(scenario, cap);
+    ts::return_shared(entity);
 }
 
 fun admin_power(
@@ -258,8 +284,38 @@ fun admin_set_desired_by_non_admin_aborts() {
     abort
 }
 
-/// The admin action can't drive the owner function: its frame then requires
-/// the owner, which the admin can't give.
+/// Copilot's route on PR #358: the owner keeps `operate_grid` admin-only on an
+/// open creation, so a stranger tries the admin action with the owner function and
+/// `access::resolve` instead. The owner function refuses the admin requirement.
+#[test, expected_failure(abort_code = core::request::EWrongRequirementType)]
+fun stranger_cannot_use_admin_action_with_owner_function() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = new_creation(&mut scenario, &clock);
+    owner_edits!(&mut scenario, entity_id, |entity, ctx| access::set_open(entity, true, ctx));
+    owner_edits!(
+        &mut scenario,
+        entity_id,
+        |entity, ctx| access::set_rule<grid_load::OperateModule>(
+            entity,
+            option::some(string::utf8(operate_action_name())),
+            vector[admin_service::admin_requirement()],
+            ctx,
+        ),
+    );
+
+    ts::next_tx(&mut scenario, stranger());
+    let mut entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+    let mut req = entity.interact(string::utf8(ADMIN_OPERATE), scenario.ctx());
+    grid_load::set_desired_state(&mut entity, &mut req, MOD_A, true, &clock);
+    access::resolve(&entity, &mut req);
+    entity.complete_request(req);
+
+    abort
+}
+
+/// The admin action can't drive an owner function, even for the admin.
 #[test, expected_failure(abort_code = core::request::EWrongRequirementType)]
 fun admin_action_with_owner_function_aborts() {
     let mut scenario = ts::begin(admin());
@@ -273,6 +329,24 @@ fun admin_action_with_owner_function_aborts() {
         entity_id,
         ADMIN_OPERATE,
         |entity, req| grid_load::set_desired_state(entity, req, MOD_A, true, &clock),
+    );
+
+    abort
+}
+
+/// The owner's action can't drive an admin function.
+#[test, expected_failure(abort_code = core::request::EWrongRequirementType)]
+fun owner_action_with_admin_function_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = new_creation(&mut scenario, &clock);
+
+    as_owner!(
+        &mut scenario,
+        entity_id,
+        operate_action_name(),
+        |entity, req| grid_load::admin_set_desired_state(entity, req, MOD_A, true, &clock),
     );
 
     abort

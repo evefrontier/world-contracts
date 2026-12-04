@@ -259,11 +259,16 @@ public struct GridSnapshot has copy, drop, store {
     stashed: VecMap<u64, Fuel>,
 }
 
-/// Marker for the grid operations: `set_power_grid`, `set_generator`,
-/// `set_fuel_bay`, `set_priority`, `set_desired_state` and their `admin_*` twins.
-/// The owner functions then require the owner in their own frame, the `admin_*`
-/// functions the admin.
+/// Marker for the owner's grid operations: `set_power_grid`, `set_generator`,
+/// `set_fuel_bay`, `set_priority` and `set_desired_state`. Each also requires the
+/// owner in its own frame.
 public struct OperateGrid() has drop;
+
+/// Marker for the service's grid operations: `admin_set_power_grid`,
+/// `grid_generator::admin_set_generator`, `grid_fuel::admin_set_fuel_bay` and
+/// `grid_load::admin_set_desired_state`. The frame then requires the admin. A
+/// type of its own, so an admin action can't drive an owner operation.
+public struct AdminOperateGrid() has drop;
 
 /// Marker for the service taking a stash out with `grid_fuel::take_stash` or
 /// putting fuel back with `grid_fuel::stash_load`. The frame then requires the admin.
@@ -409,11 +414,11 @@ public fun set_power_grid(entity: &mut Entity, req: &mut Request, on: bool, cloc
 }
 
 /// Switch the grid on or off without the owner, e.g. to start a new creation
-/// online. Takes the next `operate_grid_requirement`, and the frame then
+/// online. Takes the next `admin_operate_grid_requirement`, and the frame then
 /// requires the admin.
 public fun admin_set_power_grid(entity: &mut Entity, req: &mut Request, on: bool, clock: &Clock) {
     let entity_id = entity.id();
-    let (_requirement, mut frame, grid) = take_grid(entity, req, operate_grid_permit());
+    let (_requirement, mut frame, grid) = take_grid(entity, req, admin_operate_grid_permit());
     switch_grid(grid, entity_id, on, clock);
     frame.require(admin_service::admin_requirement());
     req.enqueue(frame);
@@ -456,6 +461,11 @@ public fun manage_stash_requirement(): Requirement {
 /// Requirement satisfied by the owner's grid operations; one per call.
 public fun operate_grid_requirement(): Requirement {
     requirement::from_config(option::some(component_id()), OperateGrid())
+}
+
+/// Requirement satisfied by the service's `admin_*` grid operations; one per call.
+public fun admin_operate_grid_requirement(): Requirement {
+    requirement::from_config(option::some(component_id()), AdminOperateGrid())
 }
 
 /// Abort unless the grid meets the next `PowerGridRequirement`.
@@ -1402,6 +1412,10 @@ public(package) fun set_module_priority(grid: &mut PowerGrid, module_id: u64, pr
 
 public(package) fun set_module_desired_online(grid: &mut PowerGrid, module_id: u64, online: bool) {
     grid.modules[&module_id].desired_online = online;
+}
+
+public(package) fun admin_operate_grid_permit(): Permit<AdminOperateGrid> {
+    internal::permit<AdminOperateGrid>()
 }
 
 public(package) fun manage_stash_permit(): Permit<ManageStash> {
