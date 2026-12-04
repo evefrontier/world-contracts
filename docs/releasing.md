@@ -34,6 +34,19 @@ git push origin dev-v1.2.0
 
 Wait for the **Release** run for that tag to go green before deploying.
 
+## Publishing the SDK
+
+The same stable tag publishes [`@evefrontier/world-sdk`](../sdk/world-sdk) to npm: tag `vX.Y.Z`
+publishes version `X.Y.Z`. **Publish SDK** ([`publish-sdk.yml`](../.github/workflows/publish-sdk.yml))
+checks that the tag is on `main`, waits for approval in the `npm` environment, then publishes with
+npm trusted publishing (OIDC) and provenance. There is no npm token.
+
+`dev-vX.Y.Z` tags and PRs that touch the SDK only run a dry run (`npm publish --dry-run`).
+
+The SDK bundles `deployments/<env>/world.json` as presets (chain id and shared objects; package ids
+resolve by MVR name at runtime). A tag cut before an env's first deploy ships without that env's
+preset until the next release.
+
 ## Deploying
 
 Deploys are manual: **Actions → Deploy World** ([`deploy.yml`](../.github/workflows/deploy.yml))
@@ -56,6 +69,7 @@ Each GitHub environment holds its own keys and rules:
 | `uat` | `smart-contract-services` | `main` |
 | `live` | `smart-contract-services`, not the person who started it | `main` |
 | `suins` | `smart-contract-services`, not the person who started it | `main` |
+| `npm` | `smart-contract-services`, not the person who started it | `v*.*.*` tags |
 
 After the deploy, the workflow opens a **`deploy(<env>): <image_tag>`** PR into `main` with the
 updated `contracts/*/Published.toml` and `deployments/<env>/world.json`. Review and merge it: those
@@ -89,6 +103,8 @@ If the AppCap already exists, record it with `./scripts/mvr.sh set-appcap <env> 
 ## Other workflows
 
 - **Pull Request Validation** ([`pr.yml`](../.github/workflows/pr.yml)) runs on every PR into `main`.
+- **Publish SDK** ([`publish-sdk.yml`](../.github/workflows/publish-sdk.yml)) publishes the SDK to
+  npm on `vX.Y.Z` tags; see [Publishing the SDK](#publishing-the-sdk).
 - **Publish Integration Image** ([`publish-integration-image.yml`](../.github/workflows/publish-integration-image.yml))
   rebuilds the integration image when its Dockerfile, entrypoints, genesis files or `.nvmrc` change
   on `main`, or on demand.

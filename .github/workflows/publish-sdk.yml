@@ -1,0 +1,124 @@
+name: Publish SDK
+
+# Publishes @evefrontier/world-sdk to npm with trusted publishing (OIDC) and
+# provenance. No NPM_TOKEN: npm trusts this workflow file + the `npm` environment.
+#
+# Triggers:
+#   - vX.Y.Z tag on main  -> publish X.Y.Z (gated by the `npm` environment's reviewers)
+#   - dev-vX.Y.Z tag       -> dry run only
+#   - PR touching the SDK  -> dry run only
+#
+# The SDK version follows the release tag; package.json stays at 0.0.0 on main.
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+      - 'dev-v*.*.*'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'sdk/**'
+      - 'deployments/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
+      - '.github/workflows/publish-sdk.yml'
+
+concurrency:
+  group: publish-sdk-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PACKAGE: '@evefrontier/world-sdk'
+  PACKAGE_DIR: sdk/world-sdk
+
+jobs:
+  dry-run:
+    name: Dry run
+    if: github.event_name == 'pull_request' || startsWith(github.ref_name, 'dev-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Set version from tag
+        if: github.event_name == 'push'
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm version "${GITHUB_REF_NAME#dev-v}" --no-git-tag-version
+
+      - name: Typecheck, test, build
+        run: |
+          pnpm --filter "$PACKAGE" typecheck
+          pnpm --filter "$PACKAGE" test
+          pnpm --filter "$PACKAGE" build
+
+      # pnpm pack rewrites catalog: dependencies to real ranges; npm publish would not.
+      - name: Pack
+        run: pnpm --filter "$PACKAGE" pack --pack-destination "$RUNNER_TEMP/pkg"
+
+      - name: Publish (dry run)
+        run: npm publish "$RUNNER_TEMP"/pkg/*.tgz --access public --dry-run
+
+  publish:
+    name: Publish to npm
+    if: github.event_name == 'push' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # OIDC token for npm trusted publishing + provenance
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Tags can be pushed from any branch; only publish what is on main.
+      - name: Check tag is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Set version from tag
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version
+
+      - name: Typecheck, test, build
+        run: |
+          pnpm --filter "$PACKAGE" typecheck
+          pnpm --filter "$PACKAGE" test
+          pnpm --filter "$PACKAGE" build
+
+      - name: Pack
+        run: pnpm --filter "$PACKAGE" pack --pack-destination "$RUNNER_TEMP/pkg"
+
+      # Trusted publishing needs npm >= 11.5.1; the Node in .nvmrc ships a newer one.
+      - name: Publish
+        run: npm publish "$RUNNER_TEMP"/pkg/*.tgz --access public --provenance
