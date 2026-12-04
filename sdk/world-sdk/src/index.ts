@@ -18,8 +18,6 @@ export { getWorldConfig } from './config/presets.js'
 export {
   ADMIN_ACL,
   adminAcl,
-  EVE_CURRENCY,
-  eveCurrency,
   KILLMAIL_REGISTRY,
   killmailRegistry,
   OBJECT_REGISTRY,
@@ -92,12 +90,6 @@ export {
   verifyOwner,
   verifySponsor,
 } from './packages/core.js'
-export {
-  currencyPackage,
-  eveCoinType,
-  type TransferEveArgs,
-  transferEve,
-} from './packages/currency.js'
 export {
   genericModuleData,
   genericModuleName,

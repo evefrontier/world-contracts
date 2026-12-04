@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { deriveObjectID } from '@mysten/sui/utils'
 import { describe, expect, it } from 'vitest'
 import { deriveObjectId } from '../packages/core.js'
-import { eveCoinType } from '../packages/currency.js'
 import { loadWorldConfig } from './load.js'
 
 const ORIGINAL = `0x${'1'.repeat(64)}`
@@ -34,14 +33,12 @@ describe('loadWorldConfig after an upgrade', () => {
   const config = loadWorldConfig(
     writeManifest({
       core: { originalId: ORIGINAL, publishedAt: UPGRADED },
-      currency: { originalId: ORIGINAL, publishedAt: UPGRADED },
     }),
   )
 
   it('calls the upgraded package but types use the original id', () => {
     expect(config.packageOverrides?.core).toBe(UPGRADED)
     expect(config.packageOriginalIds?.core).toBe(ORIGINAL)
-    expect(eveCoinType(config)).toBe(`${ORIGINAL}::EVE::EVE`)
   })
 
   it('derives object ids from the original package id', () => {

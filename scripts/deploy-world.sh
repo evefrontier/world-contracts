@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy the world Move packages (core, then the rest in dependency order) to a deployment env.
-# Currency is separate: ./scripts/deploy-currency.sh
+# The EVE currency is deployed from the eve-currency-contracts repo.
 # Assumes the target node is already running (for localnet, start it separately).
 #
 # Usage: ./scripts/deploy-world.sh [localnet|dev|test|uat|live] [deploy|publish|upgrade]

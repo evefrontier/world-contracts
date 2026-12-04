@@ -5,12 +5,15 @@ Sui Move smart contracts for EVE Frontier, built on the modular **Entity / Compo
 
 | Path | What |
 |---|---|
-| [`contracts/`](contracts/) | Move packages (`core`, `character`, `inventory`, `power`, …, `currency`) |
+| [`contracts/`](contracts/) | Move packages (`core`, `character`, `inventory`, `power`, …) |
 | [`sdk/world-sdk/`](sdk/world-sdk/) | TypeScript SDK ([`README`](sdk/world-sdk/README.md)) |
 | [`scripts/`](scripts/) | Deploy, MVR and CI helpers |
 | [`docker/`](docker/) | Release, integration and localnet snapshot images ([`README`](docker/README.md)) |
 | [`deployments/<env>/`](deployments/) | Deployment records (`world.json`) per environment |
 | [`docs/`](docs/) | ADRs, [Move conventions](docs/move-conventions.md), [release process](docs/releasing.md) |
+
+The EVE currency is not part of world-contracts: it is built, released and deployed from
+[eve-currency-contracts](https://github.com/evefrontier/eve-currency-contracts).
 
 The v0 `world::` assembly model is no longer on `main`; its final state is tagged [`v0`](https://github.com/evefrontier/world-contracts/tree/v0).
 
@@ -40,7 +43,7 @@ SDK checks: `pnpm --filter @evefrontier/world-sdk typecheck` and `... test`.
 
 ### Deploy to a local node
 
-Start a localnet and fund your active address, then deploy the world packages and the EVE currency:
+Start a localnet and fund your active address, then deploy the world packages:
 
 ```bash
 sui start --with-faucet --force-regenesis
@@ -49,20 +52,6 @@ sui start --with-faucet --force-regenesis
 ```bash
 ./scripts/deploy-world.sh localnet
 ```
-
-The currency step also finalizes EVE through the SDK, which signs with `SUI_PRIVATE_KEY` (it does
-not read the Sui CLI keystore). Export the active address's key first:
-
-```bash
-export SUI_PRIVATE_KEY="$(sui keytool export --key-identity "$(sui client active-address)" --json | jq -r .exportedPrivateKey)"
-```
-
-```bash
-./scripts/deploy-currency.sh localnet
-```
-
-If the publish succeeded but finalizing failed, set the key and rerun only
-`ENV=localnet pnpm --filter @evefrontier/world-sdk finalize:eve`.
 
 The manifest is written to `deployments/localnet/world.json`.
 
