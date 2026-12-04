@@ -259,9 +259,10 @@ public struct GridSnapshot has copy, drop, store {
     stashed: VecMap<u64, Fuel>,
 }
 
-/// Marker for the owner's grid operations: `set_power_grid`, `set_generator`,
-/// `set_priority` and `set_desired_state`. Each also requires the owner in its
-/// own frame.
+/// Marker for the grid operations: `set_power_grid`, `set_generator`,
+/// `set_fuel_bay`, `set_priority`, `set_desired_state` and their `admin_*` twins.
+/// The owner functions then require the owner in their own frame, the `admin_*`
+/// functions the admin.
 public struct OperateGrid() has drop;
 
 /// Marker for the service taking a stash out with `grid_fuel::take_stash` or
@@ -279,22 +280,6 @@ public struct Siphon() has drop;
 /// Marker for the service loading fuel into a bay with
 /// `grid_fuel::admin_deposit_fuel`, without the owner. The frame then requires the admin.
 public struct AdminDepositFuel() has drop;
-
-/// Marker for the service setting a module's desired state with
-/// `grid_load::admin_set_desired_state`, without the owner. The frame then requires the admin.
-public struct AdminSetDesiredState() has drop;
-
-/// Marker for the service switching the grid with `admin_set_power_grid`,
-/// without the owner. The frame then requires the admin.
-public struct AdminSwitchGrid() has drop;
-
-/// Marker for the service switching a Generator with
-/// `grid_generator::admin_set_generator`, without the owner. The frame then requires the admin.
-public struct AdminSetGenerator() has drop;
-
-/// Marker for the service switching a fuel bay with
-/// `grid_fuel::admin_set_fuel_bay`, without the owner. The frame then requires the admin.
-public struct AdminSetFuelBay() has drop;
 
 /// The owner's overload pre-filter. Put after a grid operation in an action
 /// (`set_desired_state`, `set_generator`, ...), it aborts the whole transaction
@@ -424,11 +409,11 @@ public fun set_power_grid(entity: &mut Entity, req: &mut Request, on: bool, cloc
 }
 
 /// Switch the grid on or off without the owner, e.g. to start a new creation
-/// online. Takes the next `admin_switch_grid_requirement`, and the frame then
+/// online. Takes the next `operate_grid_requirement`, and the frame then
 /// requires the admin.
 public fun admin_set_power_grid(entity: &mut Entity, req: &mut Request, on: bool, clock: &Clock) {
     let entity_id = entity.id();
-    let (_requirement, mut frame, grid) = take_grid(entity, req, admin_switch_grid_permit());
+    let (_requirement, mut frame, grid) = take_grid(entity, req, operate_grid_permit());
     switch_grid(grid, entity_id, on, clock);
     frame.require(admin_service::admin_requirement());
     req.enqueue(frame);
@@ -462,26 +447,6 @@ public fun siphon_requirement(): Requirement {
 /// Requirement satisfied by `grid_fuel::admin_deposit_fuel`; one per call.
 public fun admin_deposit_fuel_requirement(): Requirement {
     requirement::from_config(option::some(component_id()), AdminDepositFuel())
-}
-
-/// Requirement satisfied by `grid_load::admin_set_desired_state`; one per call.
-public fun admin_set_desired_state_requirement(): Requirement {
-    requirement::from_config(option::some(component_id()), AdminSetDesiredState())
-}
-
-/// Requirement satisfied by `admin_set_power_grid`; one per call.
-public fun admin_switch_grid_requirement(): Requirement {
-    requirement::from_config(option::some(component_id()), AdminSwitchGrid())
-}
-
-/// Requirement satisfied by `grid_generator::admin_set_generator`; one per call.
-public fun admin_set_generator_requirement(): Requirement {
-    requirement::from_config(option::some(component_id()), AdminSetGenerator())
-}
-
-/// Requirement satisfied by `grid_fuel::admin_set_fuel_bay`; one per call.
-public fun admin_set_fuel_bay_requirement(): Requirement {
-    requirement::from_config(option::some(component_id()), AdminSetFuelBay())
 }
 
 public fun manage_stash_requirement(): Requirement {
@@ -1334,22 +1299,6 @@ public(package) fun siphon_permit(): Permit<Siphon> {
 
 public(package) fun admin_deposit_fuel_permit(): Permit<AdminDepositFuel> {
     internal::permit<AdminDepositFuel>()
-}
-
-public(package) fun admin_set_desired_state_permit(): Permit<AdminSetDesiredState> {
-    internal::permit<AdminSetDesiredState>()
-}
-
-fun admin_switch_grid_permit(): Permit<AdminSwitchGrid> {
-    internal::permit<AdminSwitchGrid>()
-}
-
-public(package) fun admin_set_generator_permit(): Permit<AdminSetGenerator> {
-    internal::permit<AdminSetGenerator>()
-}
-
-public(package) fun admin_set_fuel_bay_permit(): Permit<AdminSetFuelBay> {
-    internal::permit<AdminSetFuelBay>()
 }
 
 public(package) fun stash_fuel(grid: &mut PowerGrid, fuel_bay_id: u64, fuel: Fuel) {

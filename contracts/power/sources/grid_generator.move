@@ -203,7 +203,7 @@ public fun set_generator(
 }
 
 /// Switch a Generator online or offline without the owner, e.g. to start a new
-/// creation online. Takes the next `admin_set_generator_requirement`, and the
+/// creation online. Takes the next `operate_grid_requirement`, and the
 /// frame then requires the admin.
 public fun admin_set_generator(
     entity: &mut Entity,
@@ -216,7 +216,7 @@ public fun admin_set_generator(
     let (_requirement, mut frame, grid) = power_grid::take_grid(
         entity,
         req,
-        power_grid::admin_set_generator_permit(),
+        power_grid::operate_grid_permit(),
     );
     switch_generator(grid, entity_id, generator_id, online, clock);
     frame.require(admin_service::admin_requirement());

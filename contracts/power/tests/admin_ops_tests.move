@@ -30,40 +30,15 @@ const IMPULSE_LIMIT: u64 = 100_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;
 
-const ADMIN_SWITCH_GRID: vector<u8> = b"admin_switch_grid";
-const ADMIN_SET_GENERATOR: vector<u8> = b"admin_set_generator";
-const ADMIN_SET_FUEL_BAY: vector<u8> = b"admin_set_fuel_bay";
-const ADMIN_SET_DESIRED: vector<u8> = b"admin_set_desired_state";
+/// One admin action on `operate_grid_requirement` serves every `admin_*` grid operation.
+const ADMIN_OPERATE: vector<u8> = b"admin_operate_grid";
 
 /// A new creation: grid off, one offline Generator of `OUTPUT`, an online fuel
-/// bay, and module `MOD_A` connected desired offline. Every admin action is enabled.
+/// bay, and module `MOD_A` connected desired offline. The admin action is enabled.
 fun new_creation(scenario: &mut ts::Scenario, clock: &Clock): ID {
     let entity_id = setup_entity(scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], clock);
     install_module(scenario, entity_id, MOD_A, firm_power(DRAW), clock);
-    enable_admin_action(
-        scenario,
-        entity_id,
-        ADMIN_SWITCH_GRID,
-        power_grid::admin_switch_grid_requirement(),
-    );
-    enable_admin_action(
-        scenario,
-        entity_id,
-        ADMIN_SET_GENERATOR,
-        power_grid::admin_set_generator_requirement(),
-    );
-    enable_admin_action(
-        scenario,
-        entity_id,
-        ADMIN_SET_FUEL_BAY,
-        power_grid::admin_set_fuel_bay_requirement(),
-    );
-    enable_admin_action(
-        scenario,
-        entity_id,
-        ADMIN_SET_DESIRED,
-        power_grid::admin_set_desired_state_requirement(),
-    );
+    enable_admin_action(scenario, entity_id, ADMIN_OPERATE, power_grid::operate_grid_requirement());
     entity_id
 }
 
@@ -78,7 +53,7 @@ fun admin_power(
         scenario,
         sender,
         entity_id,
-        ADMIN_SWITCH_GRID,
+        ADMIN_OPERATE,
         |entity, req| power_grid::admin_set_power_grid(entity, req, on, clock),
     );
 }
@@ -94,7 +69,7 @@ fun admin_generator(
         scenario,
         sender,
         entity_id,
-        ADMIN_SET_GENERATOR,
+        ADMIN_OPERATE,
         |entity, req| grid_generator::admin_set_generator(
             entity,
             req,
@@ -116,7 +91,7 @@ fun admin_fuel_bay(
         scenario,
         sender,
         entity_id,
-        ADMIN_SET_FUEL_BAY,
+        ADMIN_OPERATE,
         |entity, req| grid_fuel::admin_set_fuel_bay(entity, req, fuel_bay_id(), online, clock),
     );
 }
@@ -133,7 +108,7 @@ fun admin_desired(
         scenario,
         sender,
         entity_id,
-        ADMIN_SET_DESIRED,
+        ADMIN_OPERATE,
         |entity, req| grid_load::admin_set_desired_state(entity, req, module_id, online, clock),
     );
 }
@@ -279,6 +254,26 @@ fun admin_set_desired_by_non_admin_aborts() {
     let entity_id = new_creation(&mut scenario, &clock);
 
     admin_desired(&mut scenario, owner(), entity_id, MOD_A, true, &clock);
+
+    abort
+}
+
+/// The admin action can't drive the owner function: its frame then requires
+/// the owner, which the admin can't give.
+#[test, expected_failure(abort_code = core::request::EWrongRequirementType)]
+fun admin_action_with_owner_function_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = new_creation(&mut scenario, &clock);
+
+    as_admin!(
+        &mut scenario,
+        admin(),
+        entity_id,
+        ADMIN_OPERATE,
+        |entity, req| grid_load::set_desired_state(entity, req, MOD_A, true, &clock),
+    );
 
     abort
 }
