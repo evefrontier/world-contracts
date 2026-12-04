@@ -2,7 +2,7 @@
 /// connects it to the grid. Borrows the grid and asks `power_grid` to write capacity.
 module power::grid_generator;
 
-use core::{access, entity::Entity, request::Request, requirement::Requirement};
+use core::{access, admin_service, entity::Entity, request::Request, requirement::Requirement};
 use power::{generator, power_grid};
 use std::string::String;
 use sui::{bcs, clock::Clock, event};
@@ -197,15 +197,29 @@ public fun set_generator(
         req,
         power_grid::operate_grid_permit(),
     );
-    assert!(power_grid::generators(grid).contains(&generator_id), EGeneratorNotConnected);
-    grid.settle(clock);
-    let already_online = power_grid::generators(grid).get(&generator_id).online();
-    if (online) assert!(!already_online, EGeneratorAlreadyOnline)
-    else assert!(already_online, EGeneratorAlreadyOffline);
-    grid.set_generator_online(generator_id, online);
-    event::emit(GeneratorToggled { entity_id, generator_id, online });
-    grid.regrant(entity_id);
+    switch_generator(grid, entity_id, generator_id, online, clock);
     frame.require(access::requirement<OperateGenerator>());
+    req.enqueue(frame);
+}
+
+/// Switch a Generator online or offline without the owner, e.g. to start a new
+/// creation online. Takes the next `admin_set_generator_requirement`, and the
+/// frame then requires the admin.
+public fun admin_set_generator(
+    entity: &mut Entity,
+    req: &mut Request,
+    generator_id: u64,
+    online: bool,
+    clock: &Clock,
+) {
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_generator_permit(),
+    );
+    switch_generator(grid, entity_id, generator_id, online, clock);
+    frame.require(admin_service::admin_requirement());
     req.enqueue(frame);
 }
 
@@ -246,6 +260,24 @@ public fun assert_generator(entity: &mut Entity, req: &mut Request) {
 }
 
 // === Private Functions ===
+
+/// Settle, switch a Generator, emit `GeneratorToggled` and regrant.
+fun switch_generator(
+    grid: &mut power_grid::PowerGrid,
+    entity_id: ID,
+    generator_id: u64,
+    online: bool,
+    clock: &Clock,
+) {
+    assert!(power_grid::generators(grid).contains(&generator_id), EGeneratorNotConnected);
+    grid.settle(clock);
+    let already_online = power_grid::generators(grid).get(&generator_id).online();
+    if (online) assert!(!already_online, EGeneratorAlreadyOnline)
+    else assert!(already_online, EGeneratorAlreadyOffline);
+    grid.set_generator_online(generator_id, online);
+    event::emit(GeneratorToggled { entity_id, generator_id, online });
+    grid.regrant(entity_id);
+}
 
 /// Abort if a Generator is short of a `GeneratorRequirement`.
 fun enforce_generator(requirement: &Requirement, grid: &power_grid::PowerGrid) {

@@ -392,15 +392,29 @@ public fun set_fuel_bay(
         req,
         power_grid::operate_grid_permit(),
     );
-    assert!(power_grid::bays(grid).contains(&fuel_bay_id), EFuelBayNotConnected);
-    grid.settle(clock);
-    let already_online = grid.bay_state(fuel_bay_id).bay_online();
-    if (online) assert!(!already_online, EFuelBayAlreadyOnline)
-    else assert!(already_online, EFuelBayAlreadyOffline);
-    grid.set_bay_online(fuel_bay_id, online);
-    event::emit(FuelBayToggled { entity_id, fuel_bay_id, online });
-    grid.regrant(entity_id);
+    switch_bay(grid, entity_id, fuel_bay_id, online, clock);
     frame.require(access::requirement<OperateFuelBay>());
+    req.enqueue(frame);
+}
+
+/// Switch a fuel bay online or offline without the owner, e.g. to start a new
+/// creation online. Takes the next `admin_set_fuel_bay_requirement`, and the
+/// frame then requires the admin.
+public fun admin_set_fuel_bay(
+    entity: &mut Entity,
+    req: &mut Request,
+    fuel_bay_id: u64,
+    online: bool,
+    clock: &Clock,
+) {
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_fuel_bay_permit(),
+    );
+    switch_bay(grid, entity_id, fuel_bay_id, online, clock);
+    frame.require(admin_service::admin_requirement());
     req.enqueue(frame);
 }
 
@@ -542,6 +556,18 @@ public fun load_thermal_inefficiency(load: &FuelLoad): u64 {
 }
 
 // === Private Functions ===
+
+/// Settle, switch a fuel bay, emit `FuelBayToggled` and regrant.
+fun switch_bay(grid: &mut PowerGrid, entity_id: ID, fuel_bay_id: u64, online: bool, clock: &Clock) {
+    assert!(power_grid::bays(grid).contains(&fuel_bay_id), EFuelBayNotConnected);
+    grid.settle(clock);
+    let already_online = grid.bay_state(fuel_bay_id).bay_online();
+    if (online) assert!(!already_online, EFuelBayAlreadyOnline)
+    else assert!(already_online, EFuelBayAlreadyOffline);
+    grid.set_bay_online(fuel_bay_id, online);
+    event::emit(FuelBayToggled { entity_id, fuel_bay_id, online });
+    grid.regrant(entity_id);
+}
 
 /// Unpack `load` for bay `fuel_bay_id` on `entity`. Aborts unless the load is
 /// that bay's fuel and from the same tenant.

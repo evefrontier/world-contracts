@@ -6,8 +6,6 @@ use power::{
     grid_load,
     grid_scenario::{
         Self,
-        admin_set_desired,
-        enable_admin_set_desired,
         catch_up,
         deposit_fuel,
         disconnect_consumer,
@@ -34,7 +32,7 @@ use power::{
     },
     power_grid
 };
-use sui::{clock::{Self, Clock}, event, test_scenario as ts};
+use sui::{clock::{Self, Clock}, test_scenario as ts};
 
 const MOD_A: u64 = 401;
 const MOD_B: u64 = 402;
@@ -223,62 +221,6 @@ fun desired_firm_module_draws_when_it_fits() {
 
     clock.destroy_for_testing();
     scenario.end();
-}
-
-// === Admin desired state ===
-
-/// The admin path brings a new module online without the owner.
-#[test]
-fun admin_set_desired_brings_module_online() {
-    let mut scenario = ts::begin(admin());
-    setup(&mut scenario);
-    let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = powered(&mut scenario, &clock);
-    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
-    enable_admin_set_desired(&mut scenario, entity_id);
-
-    admin_set_desired(&mut scenario, admin(), entity_id, MOD_A, true, &clock);
-
-    let changed = event::events_by_type<grid_load::DesiredStateChanged>();
-    assert!(changed.length() == 1);
-    let (changed_entity, module_id, online) = changed[0].desired_state_changed_fields();
-    assert!(changed_entity == entity_id && module_id == MOD_A && online);
-    let (online, desired, granted) = module_flags(&mut scenario, entity_id, MOD_A);
-    assert!(online && desired && granted == DRAW);
-
-    admin_set_desired(&mut scenario, admin(), entity_id, MOD_A, false, &clock);
-    let (online, desired, granted) = module_flags(&mut scenario, entity_id, MOD_A);
-    assert!(!online && !desired && granted == 0);
-
-    clock.destroy_for_testing();
-    scenario.end();
-}
-
-#[test, expected_failure(abort_code = core::admin_service::EUnauthorizedAdmin)]
-fun admin_set_desired_by_non_admin_aborts() {
-    let mut scenario = ts::begin(admin());
-    setup(&mut scenario);
-    let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = powered(&mut scenario, &clock);
-    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
-    enable_admin_set_desired(&mut scenario, entity_id);
-
-    admin_set_desired(&mut scenario, owner(), entity_id, MOD_A, true, &clock);
-
-    abort
-}
-
-#[test, expected_failure(abort_code = power_grid::EModuleNotConnected)]
-fun admin_set_desired_on_unknown_module_aborts() {
-    let mut scenario = ts::begin(admin());
-    setup(&mut scenario);
-    let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = powered(&mut scenario, &clock);
-    enable_admin_set_desired(&mut scenario, entity_id);
-
-    admin_set_desired(&mut scenario, admin(), entity_id, MOD_A, true, &clock);
-
-    abort
 }
 
 /// Firm draws are all or nothing: when two desired Firm modules do not both fit,

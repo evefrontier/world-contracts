@@ -284,6 +284,18 @@ public struct AdminDepositFuel() has drop;
 /// `grid_load::admin_set_desired_state`, without the owner. The frame then requires the admin.
 public struct AdminSetDesiredState() has drop;
 
+/// Marker for the service switching the grid with `admin_set_power_grid`,
+/// without the owner. The frame then requires the admin.
+public struct AdminSwitchGrid() has drop;
+
+/// Marker for the service switching a Generator with
+/// `grid_generator::admin_set_generator`, without the owner. The frame then requires the admin.
+public struct AdminSetGenerator() has drop;
+
+/// Marker for the service switching a fuel bay with
+/// `grid_fuel::admin_set_fuel_bay`, without the owner. The frame then requires the admin.
+public struct AdminSetFuelBay() has drop;
+
 /// The owner's overload pre-filter. Put after a grid operation in an action
 /// (`set_desired_state`, `set_generator`, ...), it aborts the whole transaction
 /// if the desired Firm load no longer fits, so the grid doesn't trip.
@@ -406,13 +418,19 @@ public fun uninstall(entity: &mut Entity, ctx: &mut TxContext): Request {
 public fun set_power_grid(entity: &mut Entity, req: &mut Request, on: bool, clock: &Clock) {
     let entity_id = entity.id();
     let (_requirement, mut frame, grid) = take_grid(entity, req, operate_grid_permit());
-    grid.settle(clock);
-    if (on) assert!(!grid.on_at_last_settled, EAlreadyOn)
-    else assert!(grid.on_at_last_settled, EAlreadyOff);
-    grid.on_at_last_settled = on;
-    event::emit(PowerToggled { entity_id, on });
-    grid.regrant(entity_id);
+    switch_grid(grid, entity_id, on, clock);
     frame.require(access::requirement<SwitchGrid>());
+    req.enqueue(frame);
+}
+
+/// Switch the grid on or off without the owner, e.g. to start a new creation
+/// online. Takes the next `admin_switch_grid_requirement`, and the frame then
+/// requires the admin.
+public fun admin_set_power_grid(entity: &mut Entity, req: &mut Request, on: bool, clock: &Clock) {
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = take_grid(entity, req, admin_switch_grid_permit());
+    switch_grid(grid, entity_id, on, clock);
+    frame.require(admin_service::admin_requirement());
     req.enqueue(frame);
 }
 
@@ -449,6 +467,21 @@ public fun admin_deposit_fuel_requirement(): Requirement {
 /// Requirement satisfied by `grid_load::admin_set_desired_state`; one per call.
 public fun admin_set_desired_state_requirement(): Requirement {
     requirement::from_config(option::some(component_id()), AdminSetDesiredState())
+}
+
+/// Requirement satisfied by `admin_set_power_grid`; one per call.
+public fun admin_switch_grid_requirement(): Requirement {
+    requirement::from_config(option::some(component_id()), AdminSwitchGrid())
+}
+
+/// Requirement satisfied by `grid_generator::admin_set_generator`; one per call.
+public fun admin_set_generator_requirement(): Requirement {
+    requirement::from_config(option::some(component_id()), AdminSetGenerator())
+}
+
+/// Requirement satisfied by `grid_fuel::admin_set_fuel_bay`; one per call.
+public fun admin_set_fuel_bay_requirement(): Requirement {
+    requirement::from_config(option::some(component_id()), AdminSetFuelBay())
 }
 
 public fun manage_stash_requirement(): Requirement {
@@ -1307,6 +1340,18 @@ public(package) fun admin_set_desired_state_permit(): Permit<AdminSetDesiredStat
     internal::permit<AdminSetDesiredState>()
 }
 
+fun admin_switch_grid_permit(): Permit<AdminSwitchGrid> {
+    internal::permit<AdminSwitchGrid>()
+}
+
+public(package) fun admin_set_generator_permit(): Permit<AdminSetGenerator> {
+    internal::permit<AdminSetGenerator>()
+}
+
+public(package) fun admin_set_fuel_bay_permit(): Permit<AdminSetFuelBay> {
+    internal::permit<AdminSetFuelBay>()
+}
+
 public(package) fun stash_fuel(grid: &mut PowerGrid, fuel_bay_id: u64, fuel: Fuel) {
     grid.stashed.insert(fuel_bay_id, fuel);
 }
@@ -1452,6 +1497,17 @@ public(package) fun draw_kind_from_tag(tag: u32): DrawKind {
 }
 
 // === Private Functions ===
+
+/// Settle at the old state, so a trip since the last settle counts as off, then
+/// switch the grid, emit `PowerToggled` and regrant.
+fun switch_grid(grid: &mut PowerGrid, entity_id: ID, on: bool, clock: &Clock) {
+    grid.settle(clock);
+    if (on) assert!(!grid.on_at_last_settled, EAlreadyOn)
+    else assert!(grid.on_at_last_settled, EAlreadyOff);
+    grid.on_at_last_settled = on;
+    event::emit(PowerToggled { entity_id, on });
+    grid.regrant(entity_id);
+}
 
 /// Each module's grant at `capacity`, by index into `modules`. Desired Firm
 /// modules gate the grid: if their costs fit, each draws its `power_req`; if

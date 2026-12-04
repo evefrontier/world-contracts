@@ -61,7 +61,6 @@ const STASH_LOAD: vector<u8> = b"stash_load";
 const WITHDRAW_FUEL: vector<u8> = b"withdraw_fuel";
 const SIPHON: vector<u8> = b"siphon";
 const ADMIN_DEPOSIT_FUEL: vector<u8> = b"admin_deposit_fuel";
-const ADMIN_SET_DESIRED: vector<u8> = b"admin_set_desired_state";
 const FITTED: vector<u8> = b"operate_fitted";
 
 /// A stand-in consuming module (Inventory, Thruster, ...).
@@ -314,6 +313,40 @@ public macro fun as_owner(
     access::verify_owner(&entity, &mut req, &cap);
     entity.complete_request(req);
     ts::return_to_sender(scenario, cap);
+    ts::return_shared(entity);
+}
+
+/// ADMIN exposes action `name` on `entity_id` as an admin action bundling `target`.
+public fun enable_admin_action(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    name: vector<u8>,
+    target: Requirement,
+) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    enable_admin(&mut entity, &acl, name, target, scenario.ctx());
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `$sender` runs admin action `$name` with `$handler`, closing it with the `AdminACL`.
+public macro fun as_admin(
+    $scenario: &mut ts::Scenario,
+    $sender: address,
+    $entity_id: ID,
+    $name: vector<u8>,
+    $handler: |&mut Entity, &mut Request|,
+) {
+    let scenario = $scenario;
+    ts::next_tx(scenario, $sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, $entity_id);
+    let acl = take_acl(scenario);
+    let mut req = entity.interact(string::utf8($name), scenario.ctx());
+    $handler(&mut entity, &mut req);
+    close_admin(&mut entity, req, &acl, scenario.ctx());
+    ts::return_shared(acl);
     ts::return_shared(entity);
 }
 
@@ -845,41 +878,6 @@ public fun enable_admin_deposit(scenario: &mut ts::Scenario, entity_id: ID) {
         power_grid::admin_deposit_fuel_requirement(),
         scenario.ctx(),
     );
-    ts::return_shared(acl);
-    ts::return_shared(entity);
-}
-
-/// ADMIN exposes the `admin_set_desired_state` admin action on `entity_id`.
-public fun enable_admin_set_desired(scenario: &mut ts::Scenario, entity_id: ID) {
-    ts::next_tx(scenario, ADMIN);
-    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
-    let acl = take_acl(scenario);
-    enable_admin(
-        &mut entity,
-        &acl,
-        ADMIN_SET_DESIRED,
-        power_grid::admin_set_desired_state_requirement(),
-        scenario.ctx(),
-    );
-    ts::return_shared(acl);
-    ts::return_shared(entity);
-}
-
-/// `sender` sets `module_id`'s desired state through the admin action.
-public fun admin_set_desired(
-    scenario: &mut ts::Scenario,
-    sender: address,
-    entity_id: ID,
-    module_id: u64,
-    online: bool,
-    clock: &Clock,
-) {
-    ts::next_tx(scenario, sender);
-    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
-    let acl = take_acl(scenario);
-    let mut req = entity.interact(string::utf8(ADMIN_SET_DESIRED), scenario.ctx());
-    grid_load::admin_set_desired_state(&mut entity, &mut req, module_id, online, clock);
-    close_admin(&mut entity, req, &acl, scenario.ctx());
     ts::return_shared(acl);
     ts::return_shared(entity);
 }
