@@ -1,13 +1,15 @@
 /// A shared list of characters that Creations can follow for access.
 ///
-/// Whoever holds the `ManifestCap` is the author and edits the list. One manifest
-/// can serve many Creations; a tribe makes one per role. See ADR 0007.
+/// Whoever holds the `ManifestCap` is the author and edits the list. The author or an
+/// admin can delete it through a request. One manifest can serve many Creations; a tribe makes one per role.
+/// See ADR 0007.
 module core::manifest;
 
 use core::{
     access_cap::AccessCap,
+    admin_service,
     entity::Entity,
-    request::Request,
+    request::{Self, Request},
     requirement::{Self, Requirement}
 };
 use std::{internal, string::String};
@@ -55,6 +57,12 @@ public struct ManifestCap has key, store {
 /// Requirement marker: the caller's character is on manifest `ID`.
 public struct Member(ID) has drop;
 
+/// Requirement marker: the caller holds the cap of manifest `ID`.
+public struct Author(ID) has drop;
+
+/// Issuer tag for delete requests.
+public struct Delete() has drop;
+
 // === Events ===
 
 public struct ManifestCreated has copy, drop {
@@ -77,6 +85,10 @@ public struct CharactersRemoved has copy, drop {
     manifest_id: ID,
     characters: vector<ID>,
     roster_version: u64,
+}
+
+public struct ManifestDeleted has copy, drop {
+    manifest_id: ID,
 }
 
 // === Public Functions ===
@@ -133,6 +145,45 @@ public fun remove_characters(manifest: &mut Manifest, cap: &ManifestCap, charact
         characters,
         roster_version: manifest.roster_version,
     });
+}
+
+/// Start deleting the manifest as its author: meet with `verify_author`, then `delete`.
+public fun request_author_delete(manifest: &Manifest): Request {
+    assert!(manifest.version == VERSION, EWrongVersion);
+    let manifest_id = manifest.id.to_inner();
+    request::new_for(internal::permit<Delete>(), vector[author_requirement(manifest_id)])
+}
+
+/// Delete the manifest with a completed delete request. Creations following it become owner-only.
+public fun delete(manifest: Manifest, request: Request) {
+    assert!(manifest.version == VERSION, EWrongVersion);
+    let manifest_id = manifest.id.to_inner();
+    request.authorized_id().do!(|id| assert!(id == manifest_id, EWrongManifest));
+    request.complete_for(internal::permit<Delete>());
+    let Manifest { id, characters, .. } = manifest;
+    event::emit(ManifestDeleted { manifest_id });
+    characters.drop();
+    id.delete();
+}
+
+/// Burn a manifest cap, e.g. after its manifest is deleted.
+public fun destroy_cap(cap: ManifestCap) {
+    let ManifestCap { id, .. } = cap;
+    id.delete();
+}
+
+/// Requirement: the caller holds the cap of `manifest_id`.
+public fun author_requirement(manifest_id: ID): Requirement {
+    requirement::from_config(option::none(), Author(manifest_id))
+}
+
+/// Satisfy the next `Author` requirement with the cap it names; records the manifest id.
+public fun verify_author(request: &mut Request, cap: &ManifestCap) {
+    let (requirement, frame) = request.take_next(internal::permit<Author>());
+    let manifest_id = bcs::new(requirement.data()).peel_address().to_id();
+    assert!(cap.manifest_id == manifest_id, EWrongCap);
+    request.set_authorized_id(manifest_id);
+    frame.destroy_empty_frame();
 }
 
 /// Requirement: the caller's character is on `manifest_id`.
@@ -195,6 +246,13 @@ public fun manifest_id(cap: &ManifestCap): ID {
 
 public fun max_characters(): u64 {
     MAX_CHARACTERS
+}
+
+// === Admin Functions ===
+
+/// Start deleting the manifest as an admin: meet with `admin_service::verify_admin`, then `delete`.
+public fun request_admin_delete(): Request {
+    request::new_for(internal::permit<Delete>(), vector[admin_service::admin_requirement()])
 }
 
 // === Package Functions ===
