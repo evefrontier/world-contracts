@@ -32,8 +32,9 @@ public struct Request {
     entity_id: Option<ID>,
     /// Name of the action `entity::interact` started, if any.
     action: Option<String>,
-    /// Entity the caller proved they act for: the presented `AccessCap`'s entity,
-    /// or the listed Character for a manifest check. Transient: dropped on `complete`.
+    /// What the caller proved they act for: the presented `AccessCap`'s entity, the
+    /// listed Character for a manifest check, or the manifest whose cap they hold.
+    /// Transient: dropped on `complete`.
     authorized_id: Option<ID>,
     /// Type that issued a non-entity request via `new_for`; `none` for entity requests.
     issuer: Option<TypeName>,
@@ -149,8 +150,7 @@ public(package) fun new_for_action(
     new_internal(entity_id, option::some(action), requires)
 }
 
-/// Record the entity id the presented cap authorises, resolved by an access
-/// handler mid-request.
+/// Record what the caller proved they act for, resolved by a handler mid-request.
 public(package) fun set_authorized_id(request: &mut Request, authorized_id: ID) {
     request.authorized_id = option::some(authorized_id);
 }

@@ -155,6 +155,7 @@ public fun request_author_delete(manifest: &Manifest): Request {
 }
 
 /// Delete the manifest with a completed delete request. Creations following it become owner-only.
+/// The list's entries are dropped in place, so their storage is not rebated.
 public fun delete(manifest: Manifest, request: Request) {
     assert!(manifest.version == VERSION, EWrongVersion);
     let manifest_id = manifest.id.to_inner();
@@ -166,7 +167,8 @@ public fun delete(manifest: Manifest, request: Request) {
     id.delete();
 }
 
-/// Burn a manifest cap, e.g. after its manifest is deleted.
+/// Burn a manifest cap, e.g. after its manifest is deleted. Burning a live manifest's cap
+/// freezes its list: only an admin can delete it after that.
 public fun destroy_cap(cap: ManifestCap) {
     let ManifestCap { id, .. } = cap;
     id.delete();

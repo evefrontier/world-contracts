@@ -298,7 +298,7 @@ fun non_admin_cannot_delete() {
 
     ts::next_tx(&mut scenario, AUTHOR);
     let acl = take_acl(&scenario);
-    let manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let _manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
     let mut req = manifest::request_admin_delete();
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     abort
@@ -331,5 +331,17 @@ fun author_request_for_other_manifest_aborts() {
     let mut req = first.request_author_delete();
     manifest::verify_author(&mut req, &cap);
     second.delete(req);
+    abort
+}
+
+#[test, expected_failure(abort_code = request::EWrongIssuer)]
+fun delete_rejects_request_from_another_issuer() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let manifest_id = create_manifest(&mut scenario);
+
+    ts::next_tx(&mut scenario, AUTHOR);
+    let manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    manifest.delete(request::new_for_testing(option::none(), vector[]));
     abort
 }
