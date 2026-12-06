@@ -7,7 +7,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Transaction } from '@mysten/sui/transactions'
-import 'dotenv/config'
 import { signAndExecute } from '../src/client.js'
 import { EVE_CURRENCY } from '../src/config/shared-objects.js'
 import type { SharedObjectRef } from '../src/config/types.js'

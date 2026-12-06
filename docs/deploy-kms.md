@@ -48,15 +48,26 @@ Do this once per env, starting with dev.
 2. Fund it: testnet faucet for dev, test, uat; SUI for live (a full world deploy costs ~10.5 SUI).
    Every env's deployer also needs a little **mainnet** SUI: a fresh deploy runs MVR
    `set-network` on mainnet, signed by the same key.
-3. If the env is already deployed, send its caps from the old deployer to the KMS address.
-   The old key signs this:
-   ```bash
-   jq -r '.packages[].upgradeCap, .mvr[].appCap' deployments/<env>/world.json
-   sui client transfer --to <kms address> --object-id <cap id>   # for each
-   ```
+3. If the env is already deployed, hand the old deployer's rights to the KMS address before
+   switching signers. The old key signs all of this. Otherwise an upgrade succeeds on chain but
+   the run fails afterwards, before the records PR.
+   - **Caps and PackageInfo objects**, on the env's own network:
+     ```bash
+     jq -r '.packages[].upgradeCap, .mvr[].packageInfo' deployments/<env>/world.json
+     sui client transfer --to <kms address> --object-id <id>   # for each
+     ```
+   - **AppCaps**, on mainnet:
+     ```bash
+     jq -r '.mvr[].appCap' deployments/<env>/world.json
+     sui client transfer --to <kms address> --object-id <id>   # for each
+     ```
+     A fresh deploy checks that the deployer owns every AppCap and stops before publishing if not.
+   - **Admin access**: `configure-admins` must be signed by an admin, so add the KMS address:
+     ```bash
+     ENV=<env> SUI_PRIVATE_KEY=<old key> ADMIN_ADDRESSES=<kms address> \
+       pnpm --filter @evefrontier/world-sdk configure:admins
+     ```
    Also check `sui client objects <old address>` for other caps the deployer holds.
-   AppCaps live on mainnet, so transfer them there. A fresh deploy checks that the deployer
-   owns every AppCap and stops before publishing if not.
 4. For a new package or env with no AppCap yet, run **Bootstrap AppCap** (below) first.
 
 ## Testing every flow

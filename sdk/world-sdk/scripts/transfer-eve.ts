@@ -6,7 +6,6 @@
  * AMOUNT is whole EVE tokens (9 decimals), e.g. 100 = 100 EVE.
  */
 import { Transaction } from '@mysten/sui/transactions'
-import 'dotenv/config'
 import { signAndExecute } from '../src/client.js'
 import { eveCoinType, transferEve } from '../src/packages/currency.js'
 import { loadScriptContext } from './context.js'
