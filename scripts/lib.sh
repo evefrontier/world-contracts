@@ -139,7 +139,7 @@ sui_tx() {
         sui client "$@" --json
         return
     fi
-    local sender tx sig
+    local sender tx sig res
     sender=$(kms_signer address "$SUINS_KMS_KEY_ID") || return 1
     [[ "$1" == "ptb" ]] && sender="@$sender"
     # The CLI won't build a tx without a managed address, even for an external --sender.
@@ -147,7 +147,14 @@ sui_tx() {
     tx=$(sui client "$@" --sender "$sender" --serialize-unsigned-transaction) \
         || { echo "$tx" >&2; return 1; }
     sig=$(kms_signer sign "$SUINS_KMS_KEY_ID" "$tx") || return 1
-    sui client execute-signed-tx --tx-bytes "$tx" --signatures "$sig" --json
+    res=$(sui client execute-signed-tx --tx-bytes "$tx" --signatures "$sig" --json) \
+        || { echo "$res" >&2; return 1; }
+    # execute-signed-tx exits 0 when the tx aborts on chain; the CLI-signed path does not.
+    [[ "$(jq -r '.effects.status.status // empty' <<<"$res")" == "success" ]] || {
+        echo "ERROR: tx failed on chain: $(jq -c '{digest, status: .effects.status}' <<<"$res")" >&2
+        return 1
+    }
+    echo "$res"
 }
 
 # The CLI only writes Published.toml when it signs itself; record it for KMS txs.
