@@ -238,14 +238,14 @@ fun stale_character_cap_aborts() {
 #[test]
 fun author_deletes_manifest() {
     let mut scenario = ts::begin(ADMIN);
-    let (_, manifest_id) = setup_listed(&mut scenario);
+    let (character_id, manifest_id) = setup_listed(&mut scenario);
 
     ts::next_tx(&mut scenario, AUTHOR);
     let manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
     let cap = ts::take_from_sender<ManifestCap>(&scenario);
     let mut req = manifest.request_author_delete();
     manifest::verify_author(&mut req, &cap);
-    manifest.delete(req);
+    manifest.delete(req, vector[character_id]);
     manifest::destroy_cap(cap);
 
     ts::next_tx(&mut scenario, AUTHOR);
@@ -272,14 +272,14 @@ fun other_cap_cannot_delete() {
 #[test]
 fun admin_deletes_manifest() {
     let mut scenario = ts::begin(ADMIN);
-    let (_, manifest_id) = setup_listed(&mut scenario);
+    let (character_id, manifest_id) = setup_listed(&mut scenario);
 
     ts::next_tx(&mut scenario, ADMIN);
     let acl = take_acl(&scenario);
     let manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
     let mut req = manifest::request_admin_delete();
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
-    manifest.delete(req);
+    manifest.delete(req, vector[character_id]);
     ts::return_shared(acl);
 
     ts::next_tx(&mut scenario, AUTHOR);
@@ -313,7 +313,7 @@ fun delete_needs_completed_request() {
     ts::next_tx(&mut scenario, AUTHOR);
     let manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
     let req = manifest.request_author_delete();
-    manifest.delete(req);
+    manifest.delete(req, vector[]);
     abort
 }
 
@@ -330,7 +330,7 @@ fun author_request_for_other_manifest_aborts() {
     let cap = ts::take_from_sender_by_id<ManifestCap>(&scenario, first.cap_id());
     let mut req = first.request_author_delete();
     manifest::verify_author(&mut req, &cap);
-    second.delete(req);
+    second.delete(req, vector[]);
     abort
 }
 
@@ -342,6 +342,34 @@ fun delete_rejects_request_from_another_issuer() {
 
     ts::next_tx(&mut scenario, AUTHOR);
     let manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
-    manifest.delete(request::new_for_testing(option::none(), vector[]));
+    manifest.delete(request::new_for_testing(option::none(), vector[]), vector[]);
+    abort
+}
+
+#[test, expected_failure(abort_code = manifest::ECharactersLeft)]
+fun delete_must_name_every_character() {
+    let mut scenario = ts::begin(ADMIN);
+    let (_, manifest_id) = setup_listed(&mut scenario);
+
+    ts::next_tx(&mut scenario, AUTHOR);
+    let manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let cap = ts::take_from_sender<ManifestCap>(&scenario);
+    let mut req = manifest.request_author_delete();
+    manifest::verify_author(&mut req, &cap);
+    manifest.delete(req, vector[]);
+    abort
+}
+
+#[test, expected_failure(abort_code = manifest::ENotListed)]
+fun delete_naming_unlisted_character_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let (_, manifest_id) = setup_listed(&mut scenario);
+
+    ts::next_tx(&mut scenario, AUTHOR);
+    let manifest = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let cap = ts::take_from_sender<ManifestCap>(&scenario);
+    let mut req = manifest.request_author_delete();
+    manifest::verify_author(&mut req, &cap);
+    manifest.delete(req, vector[object::id_from_address(@0xDEAD)]);
     abort
 }

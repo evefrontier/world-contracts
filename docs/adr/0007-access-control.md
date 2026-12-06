@@ -249,9 +249,10 @@ handing the manifest over is a transfer; a DAO stores it inside its own object
 and decides who may edit.
 - **One list per manifest.** A tribe with roles makes one manifest per role.
 - **Deleting a manifest.** Its author or an admin can delete it. Creations that
-used it become owner-only for what it covered, even if they are open, until the
-owner picks another manifest. Content encrypted for its members can no longer be
-opened.
+used it stop letting its members in: what it covered falls back to the owner
+until the owner picks another manifest. An open Creation still lets everyone in,
+except where an action was tied to the deleted manifest. Content encrypted for
+its members can no longer be opened.
 - **Roster version.** Each `remove_characters` call adds one to `roster_version`;
 adding characters leaves it unchanged. An extension that encrypts with Seal can tie its
 key id to `manifest_id || roster_version`, so removed characters cannot decrypt

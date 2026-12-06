@@ -339,7 +339,7 @@ fun deleted_manifest_leaves_owner_only() {
     let listed = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
     let mut req = manifest::request_admin_delete();
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
-    listed.delete(req);
+    listed.delete(req, vector[]);
     ts::return_shared(acl);
 
     // A rule naming the deleted manifest still beats open, and nobody can meet it.

@@ -29,6 +29,8 @@ const ENotListed: vector<u8> = b"Character is not on the manifest";
 const ETooManyCharacters: vector<u8> = b"Manifest would exceed its maximum size";
 #[error(code = 5)]
 const EWrongManifest: vector<u8> = b"Requirement names a different manifest";
+#[error(code = 6)]
+const ECharactersLeft: vector<u8> = b"Delete must name every character on the manifest";
 
 // === Constants ===
 
@@ -154,16 +156,22 @@ public fun request_author_delete(manifest: &Manifest): Request {
     request::new_for(internal::permit<Delete>(), vector[author_requirement(manifest_id)])
 }
 
-/// Delete the manifest with a completed delete request. Creations following it become owner-only.
-/// The list's entries are dropped in place, so their storage is not rebated.
-public fun delete(manifest: Manifest, request: Request) {
+/// Delete the manifest with a completed delete request, clearing `characters` (every one listed)
+/// so their storage is rebated. `Member` checks against it can no longer pass; open access,
+/// Abandoned Creations and other rules are unaffected.
+public fun delete(manifest: Manifest, request: Request, characters: vector<ID>) {
     assert!(manifest.version == VERSION, EWrongVersion);
     let manifest_id = manifest.id.to_inner();
     request.authorized_id().do!(|id| assert!(id == manifest_id, EWrongManifest));
     request.complete_for(internal::permit<Delete>());
-    let Manifest { id, characters, .. } = manifest;
+    let Manifest { id, characters: mut list, .. } = manifest;
+    characters.do!(|character| {
+        assert!(list.contains(character), ENotListed);
+        list.remove(character);
+    });
+    assert!(list.is_empty(), ECharactersLeft);
+    list.destroy_empty();
     event::emit(ManifestDeleted { manifest_id });
-    characters.drop();
     id.delete();
 }
 
