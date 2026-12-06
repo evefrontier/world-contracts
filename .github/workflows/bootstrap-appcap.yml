@@ -70,7 +70,7 @@ jobs:
         id: addr
         env:
           DEPLOYER_KEY: ${{ secrets.SUI_DEPLOYER_KEY }}
-          DEPLOYER_KMS_KEY_ID: ${{ vars.SUI_DEPLOYER_KMS_KEY_ID }}
+          DEPLOYER_KMS_KEY_ID: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' && vars.SUI_DEPLOYER_KMS_KEY_ID || '' }}
           TARGET_ENV: ${{ inputs.env }}
         run: |
           docker pull -q "${{ steps.cfg.outputs.image }}" >/dev/null

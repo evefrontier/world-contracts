@@ -90,7 +90,7 @@ jobs:
           # The deployer also holds the AppCaps, so one key signs both the
           # target-network steps and mainnet set_network.
           DEPLOYER_KEY: ${{ secrets.SUI_DEPLOYER_KEY }}
-          DEPLOYER_KMS_KEY_ID: ${{ vars.SUI_DEPLOYER_KMS_KEY_ID }}
+          DEPLOYER_KMS_KEY_ID: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' && vars.SUI_DEPLOYER_KMS_KEY_ID || '' }}
           TARGET_ENV: ${{ inputs.env }}
           MODE: ${{ inputs.mode }}
           VERSION: ${{ inputs.version }}

@@ -86,7 +86,7 @@ jobs:
       - name: Deploy / upgrade currency (+ MVR)
         env:
           DEPLOYER_KEY: ${{ secrets.SUI_DEPLOYER_KEY }}
-          DEPLOYER_KMS_KEY_ID: ${{ vars.SUI_DEPLOYER_KMS_KEY_ID }}
+          DEPLOYER_KMS_KEY_ID: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' && vars.SUI_DEPLOYER_KMS_KEY_ID || '' }}
           TARGET_ENV: ${{ inputs.env }}
           MODE: ${{ inputs.mode }}
           VERSION: ${{ inputs.version }}
