@@ -5,12 +5,12 @@
 #   mvr.sh set-network       <env> <pkg>
 #   mvr.sh git-version       <env> <pkg> <ver> <commit>
 #   mvr.sh set-appcap        <env> <pkg> <appCapId>
-#   mvr.sh bootstrap-appcap  <env> <pkg> <recipient>
+#   mvr.sh bootstrap-appcap  <env> <pkg> [recipient]
 #
 # bootstrap-appcap is a one-time step per new (pkg, env) pair, signed by the
 # @evefrontier SuiNS owner key (see .github/workflows/bootstrap-appcap.yml).
-# It mints a permanent SuiNS subname and sends the AppCap to <recipient>, the
-# env's deployer, which signs every other step.
+# It mints a permanent SuiNS subname and sends the AppCap to [recipient] (or
+# DEPLOYER_ADDRESS), the env's deployer, which signs every other step.
 #
 # Txs are signed by the active CLI address, or by AWS KMS when SUINS_KMS_KEY_ID
 # is set.
@@ -135,18 +135,30 @@ cmd_git_version() {
 }
 
 # One-time bootstrap: register world-<pkg>-<env> on MAINNET and send the AppCap
-# to the recipient (default: the signer).
+# to the env's deployer: the recipient argument, else DEPLOYER_ADDRESS.
 cmd_bootstrap_appcap() {
-    local env=$1 pkg=$2 recipient=${3:-}
-    local name out app_cap
+    local env=$1 pkg=$2 recipient=${3:-${DEPLOYER_ADDRESS:-}}
+    local name out app_cap signer src=argument
+    [[ -z "${3:-}" ]] && src=DEPLOYER_ADDRESS
     [[ "$env" == "localnet" ]] && {
         echo "ERROR: bootstrap-appcap is mainnet-only — not for localnet" >&2
         exit 1
     }
     [[ "$recipient" =~ ^0x[a-fA-F0-9]{64}$ ]] || {
-        echo "ERROR: recipient must be the $env deployer address (0x…), got '$recipient'" >&2
+        echo "ERROR: recipient must be the $env deployer address (0x…, argument or DEPLOYER_ADDRESS), got '$recipient'" >&2
         exit 1
     }
+    # The AppCap must not stay with the SuiNS owner key that signs the register.
+    if [[ -n "${SUINS_KMS_KEY_ID:-}" ]]; then
+        signer=$(kms_signer address "$SUINS_KMS_KEY_ID") || exit 1
+    else
+        signer=$(sui client active-address 2>/dev/null || true)
+    fi
+    [[ "$(tr 'A-F' 'a-f' <<<"$recipient")" == "$(tr 'A-F' 'a-f' <<<"$signer")" ]] && {
+        echo "ERROR: recipient $recipient is the signing key — pass the $env deployer address" >&2
+        exit 1
+    }
+    echo "AppCap recipient ($env deployer, from $src): $recipient"
     [[ -n "$(mvr_get "$env" "$pkg" appCap)" ]] && {
         echo "ERROR: $pkg/$env already has an appCap — refusing to register again" >&2
         exit 1
