@@ -37,8 +37,8 @@ Print a key's Sui address:
 pnpm tsx ts-scripts/kms-signer.ts address <key ARN>
 ```
 
-Any script that sends a transaction signs with KMS when `SUINS_KMS_KEY_ID` is set (despite the
-name, it is the signing key for whatever runs: the deployer key for deploys).
+Any script that sends a transaction signs with KMS when `SUI_KMS_KEY_ID` is set, overriding every
+private key. Set it on the command line for one run; the scripts ignore it in `.env`.
 
 ## Moving an env to KMS
 
@@ -46,6 +46,8 @@ Do this once per env, starting with dev.
 
 1. Get the deployer address with `kms-signer.ts address`.
 2. Fund it: testnet faucet for dev, test, uat; SUI for live (a full world deploy costs ~10.5 SUI).
+   Every env's deployer also needs a little **mainnet** SUI: a fresh deploy runs MVR
+   `set-network` on mainnet, signed by the same key.
 3. If the env is already deployed, send its caps from the old deployer to the KMS address.
    The old key signs this:
    ```bash
@@ -53,6 +55,8 @@ Do this once per env, starting with dev.
    sui client transfer --to <kms address> --object-id <cap id>   # for each
    ```
    Also check `sui client objects <old address>` for other caps the deployer holds.
+   AppCaps live on mainnet, so transfer them there. A fresh deploy checks that the deployer
+   owns every AppCap and stops before publishing if not.
 4. For a new package or env with no AppCap yet, run **Bootstrap AppCap** (below) first.
 
 ## Testing every flow
@@ -62,7 +66,7 @@ Test in this order on **dev** (testnet) first. Each step lists how to check it w
 | # | Flow | How to run | Check |
 |---|---|---|---|
 | 1 | Address | `kms-signer.ts address` locally, with the GitHub role and with SSO | Same address both ways |
-| 2 | Local sign | `SUINS_KMS_KEY_ID=<dev ARN> ./scripts/mvr.sh git-version dev core <ver> <commit>` | Tx succeeds; sender is the KMS address |
+| 2 | Local sign | `SUI_KMS_KEY_ID=<dev ARN> ./scripts/mvr.sh git-version dev core <ver> <commit>` | Tx succeeds; sender is the KMS address |
 | 3 | Upgrade | **Deploy** workflow, env `dev`, mode `upgrade` | Every package's `version` goes up by 1 in the records PR; same `originalId` and `upgradeCap` |
 | 4 | Fresh deploy | **Deploy** workflow, env `dev`, mode `deploy` | New package ids, `Published.toml` written, MVR `package-info`, `set-network`, `git-version` succeed |
 | 5 | Admins | Part of steps 3 and 4 (`configure-admins`) | Admin addresses in the `adminAcl` |
@@ -89,7 +93,7 @@ gh workflow run deploy.yml --ref <branch> -f env=dev -f mode=upgrade -f image_ta
 Before then, test the same step locally:
 
 ```bash
-SUINS_KMS_KEY_ID=<suins ARN> ./scripts/mvr.sh bootstrap-appcap dev <pkg> <dev deployer address>
+SUI_KMS_KEY_ID=<suins ARN> ./scripts/mvr.sh bootstrap-appcap dev <pkg> <dev deployer address>
 ```
 
 ### Dry run on localnet

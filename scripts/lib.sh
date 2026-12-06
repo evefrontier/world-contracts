@@ -9,9 +9,12 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 setup() {
     cd "$REPO_ROOT"
     if [ -z "${WORLD_IGNORE_DOTENV:-}" ] && [ -f .env ]; then
+        # SUI_KMS_KEY_ID overrides every signer, so it must be set per command, not in .env.
+        local kms_set=${SUI_KMS_KEY_ID+1} kms=${SUI_KMS_KEY_ID:-}
         set -a
         source .env
         set +a
+        if [[ -n "$kms_set" ]]; then SUI_KMS_KEY_ID=$kms; else unset SUI_KMS_KEY_ID; fi
     fi
 }
 
@@ -133,20 +136,20 @@ kms_signer() {
 }
 
 # Run a tx-building `sui client <cmd...>` and print its --json result.
-# With SUINS_KMS_KEY_ID set, the CLI only builds the tx; AWS KMS signs it.
+# With SUI_KMS_KEY_ID set, the CLI only builds the tx; AWS KMS signs it.
 sui_tx() {
-    if [[ -z "${SUINS_KMS_KEY_ID:-}" ]]; then
+    if [[ -z "${SUI_KMS_KEY_ID:-}" ]]; then
         sui client "$@" --json
         return
     fi
     local sender tx sig res
-    sender=$(kms_signer address "$SUINS_KMS_KEY_ID") || return 1
+    sender=$(kms_signer address "$SUI_KMS_KEY_ID") || return 1
     [[ "$1" == "ptb" ]] && sender="@$sender"
     # The CLI won't build a tx without a managed address, even for an external --sender.
     sui client active-address 2>/dev/null | grep -q '^0x' || sui client new-address ed25519 >/dev/null
     tx=$(sui client "$@" --sender "$sender" --serialize-unsigned-transaction) \
         || { echo "$tx" >&2; return 1; }
-    sig=$(kms_signer sign "$SUINS_KMS_KEY_ID" "$tx") || return 1
+    sig=$(kms_signer sign "$SUI_KMS_KEY_ID" "$tx") || return 1
     res=$(sui client execute-signed-tx --tx-bytes "$tx" --signatures "$sig" --json) \
         || { echo "$res" >&2; return 1; }
     # execute-signed-tx exits 0 when the tx aborts on chain; the CLI-signed path does not.
@@ -160,7 +163,7 @@ sui_tx() {
 # The CLI only writes Published.toml when it signs itself; record it for KMS txs.
 record_published() {
     local pkg=$1 env=$2 out_file=$3
-    if [[ -n "${SUINS_KMS_KEY_ID:-}" ]]; then
+    if [[ -n "${SUI_KMS_KEY_ID:-}" ]]; then
         "$REPO_ROOT/node_modules/.bin/tsx" "$REPO_ROOT/ts-scripts/record-published.ts" \
             "contracts/$pkg" "$env" "$(chain_id)" "$out_file"
     fi

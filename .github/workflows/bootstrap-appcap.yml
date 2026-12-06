@@ -53,7 +53,7 @@ jobs:
           echo "image=${image,,}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -93,8 +93,10 @@ jobs:
       packages: read
       pull-requests: write
       id-token: write
+    env:
+      CONTAINER: bootstrap-appcap-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref_name }}
 
@@ -119,7 +121,7 @@ jobs:
           echo "image=${image,,}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -136,16 +138,14 @@ jobs:
 
       - name: Register MVR names
         env:
-          SUINS_KMS_KEY_ID: ${{ vars.SUI_SUINS_KMS_KEY_ID }}
+          SUI_KMS_KEY_ID: ${{ vars.SUI_SUINS_KMS_KEY_ID }}
           PACKAGES: ${{ inputs.packages }}
           RECIPIENT: ${{ needs.deployer.outputs.address }}
           TARGET_ENV: ${{ inputs.env }}
-          CONTAINER: bootstrap-appcap-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          env="$TARGET_ENV"
           docker create --name "$CONTAINER" \
             -e CI=true \
-            -e SUINS_KMS_KEY_ID -e PACKAGES -e RECIPIENT -e TARGET_ENV \
+            -e SUI_KMS_KEY_ID -e PACKAGES -e RECIPIENT -e TARGET_ENV \
             -e AWS_REGION -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
             --entrypoint bash \
             "${{ steps.cfg.outputs.image }}" \
@@ -155,16 +155,25 @@ jobs:
                 for pkg in $PACKAGES; do
                   ./scripts/mvr.sh bootstrap-appcap "$TARGET_ENV" "$pkg" "$RECIPIENT"
                 done'
-          docker cp "deployments/$env/world.json" "$CONTAINER:/app/world.json.seed"
-          status=0
-          docker start -a "$CONTAINER" || status=$?
-          # Keep the AppCaps recorded so far, even if a later package failed.
-          docker cp "$CONTAINER:/app/deployments/$env/world.json" "deployments/$env/world.json"
-          exit $status
+          docker cp "deployments/$TARGET_ENV/world.json" "$CONTAINER:/app/world.json.seed"
+          docker start -a "$CONTAINER"
+
+      # Keep the AppCaps recorded so far, even if a later package failed or the
+      # run was cancelled: a cancel stops only `docker start -a`, so let the
+      # container finish its in-flight register before copying the records out.
+      - name: Save AppCap records
+        if: always()
+        env:
+          TARGET_ENV: ${{ inputs.env }}
+        run: |
+          docker container inspect "$CONTAINER" >/dev/null 2>&1 || { echo "No container to read."; exit 0; }
+          timeout 600 docker wait "$CONTAINER" >/dev/null || echo "WARNING: container still running after 10 min; copying what it has"
+          docker cp "$CONTAINER:/app/deployments/$TARGET_ENV/world.json" "deployments/$TARGET_ENV/world.json" \
+            || echo "WARNING: no world.json in the container"
 
       - name: Remove container
         if: always()
-        run: docker rm -f "bootstrap-appcap-${{ github.run_id }}-${{ github.run_attempt }}" 2>/dev/null || true
+        run: docker rm -f "$CONTAINER" 2>/dev/null || true
 
       - name: Open records PR
         if: always()

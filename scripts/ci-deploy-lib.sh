@@ -14,7 +14,7 @@ ci_bootstrap_keys() {
 
     sui_init_config "$NET" "$(get_rpc "$TARGET_ENV")"
     if [[ -n "${DEPLOYER_KMS_KEY_ID:-}" ]]; then
-        export SUINS_KMS_KEY_ID="$DEPLOYER_KMS_KEY_ID"
+        export SUI_KMS_KEY_ID="$DEPLOYER_KMS_KEY_ID"
         DEPLOYER_ADDR=$(kms_signer address "$DEPLOYER_KMS_KEY_ID")
     else
         : "${DEPLOYER_KEY:?set DEPLOYER_KEY or DEPLOYER_KMS_KEY_ID}"
@@ -65,6 +65,26 @@ ci_require_appcaps() {
         fi
     done
     [[ "$missing" -eq 0 ]] || exit 1
+    ci_check_appcap_owner "$@"
+}
+
+# Fail before publishing if the deployer does not own each mainnet AppCap, since
+# set-network (signed by the deployer) would otherwise abort after the publish.
+# Leaves the mainnet client env active; deploy-world.sh switches back.
+ci_check_appcap_owner() {
+    local world="deployments/$TARGET_ENV/world.json" pkg app_cap owner wrong=0
+    [[ "${DRY_RUN:-}" == "1" ]] && return 0
+    ensure_client_env mainnet "$(get_rpc live)"
+    for pkg in "$@"; do
+        app_cap=$(jq -r --arg p "$pkg" '.mvr[$p].appCap' "$world")
+        owner=$(sui client object "$app_cap" --json 2>/dev/null \
+            | jq -r '[.owner | .. | strings | select(test("^0x[0-9a-fA-F]{64}$"))][0] // empty') || true
+        if [[ "$(tr 'A-F' 'a-f' <<<"$owner")" != "$(tr 'A-F' 'a-f' <<<"$DEPLOYER_ADDR")" ]]; then
+            echo "ERROR: mvr.$pkg.appCap $app_cap is owned by '${owner:-unknown}', not the deployer $DEPLOYER_ADDR" >&2
+            wrong=1
+        fi
+    done
+    [[ "$wrong" -eq 0 ]] || { echo "Transfer the AppCaps to the deployer first (docs/deploy-kms.md)." >&2; exit 1; }
 }
 
 # package-info → set-network → git-version.
