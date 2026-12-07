@@ -22,6 +22,10 @@ Add these **variables** (not secrets; they are identifiers) to each GitHub envir
 When `AWS_DEPLOY_ROLE_ARN` is set, the workflow gets AWS access through GitHub OIDC and the KMS
 key takes precedence over the `DEPLOYER_KEY` secret. Remove the secret once KMS deploys work.
 
+Records PRs, including the one **Bootstrap AppCap** opens, are opened as the records GitHub App
+(`RECORDS_APP_CLIENT_ID` variable, `RECORDS_APP_PRIVATE_KEY` secret) so their checks run. Set them
+at repo level, or also on `suins`.
+
 ## Local setup
 
 ```bash
