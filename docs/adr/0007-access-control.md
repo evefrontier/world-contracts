@@ -38,6 +38,7 @@ Who can do what by default:
 |---|---|
 | Refuel, switch power and modules, move cargo | The owner and everyone on the main manifest (or the manifest set for that action) |
 | Edit a manifest | Whoever holds that manifest's cap (its author) |
+| Delete a manifest | Its author or an admin |
 | Choose the Creation's manifest, set rules, set open | Owner only |
 | Dock at the Creation | The owner and everyone on the main manifest (or the manifest set for docking); anyone if open or Abandoned |
 | Use a module with a modal (Refinery, Printer, Nursery, Nest...) through the docking clamp | The owner and everyone on the main manifest, action by action (or the manifest set for that action); anyone if open or Abandoned |
@@ -246,9 +247,12 @@ public struct Access(TypeName) has drop;             // pushed by access::requir
 - **The manifest cap is the author's key.** An officer keeps it in their wallet;
 handing the manifest over is a transfer; a DAO stores it inside its own object
 and decides who may edit.
-- **One list per manifest.** A tribe with roles makes one manifest per role.  
-Manifests are never deleted, only emptied, so no Creation can point at a  
-missing one.
+- **One list per manifest.** A tribe with roles makes one manifest per role.
+- **Deleting a manifest.** Its author or an admin can delete it. Creations that
+used it stop letting its members in: what it covered falls back to the owner
+until the owner picks another manifest. An open Creation still lets everyone in,
+except where an action was tied to the deleted manifest. Content encrypted for
+its members can no longer be opened.
 - **Roster version.** Each `remove_characters` call adds one to `roster_version`;
 adding characters leaves it unchanged. An extension that encrypts with Seal can tie its
 key id to `manifest_id || roster_version`, so removed characters cannot decrypt
@@ -326,15 +330,15 @@ admin-only, and `undock` needs no permission.
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Owner                             | Choose the main manifest, point a permission or action at another manifest, set other rules, open the Creation to everyone|
 | Owner + game server               | `release`, `recall`, `abandon` (built by the game client, game-sponsored)                                                 |
-| Manifest author (cap holder)      | Create a manifest, rename it, add or remove members                                                                       |
+| Manifest author (cap holder)      | Create a manifest, rename it, add or remove members, delete it                                                            |
 | Member                            | Prove they are on a manifest with their Character's current cap                                                          |
-| Game server                       | Dock (after `Dock`), undock, detach a section (fresh policy, no owner), merge, claim |
+| Game server (admin)               | Dock (after `Dock`), undock, detach a section (fresh policy, no owner), merge, claim, delete a manifest |
 | `entity::new`                     | Add the policy to every entity                                                                                            |
 
 Attaching a manifest, as the main one or in a rule, needs its author (cap
 holder) or a character on it. Replacing or detaching the main manifest changes
 only the main manifest; rules that name a manifest stay until the owner clears
-them. Manifests are never deleted, only emptied. Anyone in a request satisfies a permission with `access::verify_owner`
+them, even after that manifest is deleted. Anyone in a request satisfies a permission with `access::verify_owner`
 (owner cap) or `access::resolve` (the rule).
 
 Every handler ships a `*_template` for PTB discovery (see
