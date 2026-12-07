@@ -84,7 +84,7 @@ ci_check_appcap_owner() {
             wrong=1
         fi
     done
-    [[ "$wrong" -eq 0 ]] || { echo "Transfer the AppCaps to the deployer first (docs/deploy-kms.md)." >&2; exit 1; }
+    [[ "$wrong" -eq 0 ]] || { echo "Transfer the AppCaps to the deployer first." >&2; exit 1; }
 }
 
 # package-info → set-network → git-version.

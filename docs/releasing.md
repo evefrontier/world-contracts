@@ -72,6 +72,10 @@ Each GitHub environment holds its own keys and rules:
 | `suins` | `smart-contract-services`, not the person who started it | `main` |
 | `npm` | `smart-contract-services`, not the person who started it | `v*.*.*` tags |
 
+Deploy transactions are signed by a per-environment AWS KMS key, reached through GitHub OIDC; the
+key never leaves KMS. Without KMS settings, the workflows sign with the environment's private-key
+secret.
+
 After the deploy, the workflow opens a **`deploy(<env>): <image_tag>`** PR into `main` with the
 updated `contracts/*/Published.toml` and `deployments/<env>/world.json`. Review and merge it: those
 files are the record of what is on chain, and the next upgrade and the SDK presets read them.

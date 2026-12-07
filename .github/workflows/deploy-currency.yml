@@ -45,8 +45,12 @@ jobs:
       packages: read
       pull-requests: write
       id-token: write
+    # Role and key ARNs are secrets so public logs mask them; `if:` cannot
+    # read secrets, so KMS_ENABLED carries the on/off check.
+    env:
+      KMS_ENABLED: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
@@ -65,7 +69,7 @@ jobs:
           esac
 
       - name: Log in to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -74,19 +78,20 @@ jobs:
       - name: Pull pinned image
         run: docker pull "${{ steps.cfg.outputs.image }}"
 
-      # KMS signing: set vars AWS_DEPLOY_ROLE_ARN, AWS_REGION and SUI_DEPLOYER_KMS_KEY_ID
-      # on the environment. The KMS key takes precedence over the private-key secret.
+      # KMS signing: set secrets AWS_DEPLOY_ROLE_ARN and SUI_DEPLOYER_KMS_KEY_ID and
+      # var AWS_REGION on the environment. The KMS key takes precedence over the private-key secret.
       - name: Configure AWS credentials
-        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        if: env.KMS_ENABLED == 'true'
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
 
       - name: Deploy / upgrade currency (+ MVR)
         env:
           DEPLOYER_KEY: ${{ secrets.SUI_DEPLOYER_KEY }}
-          DEPLOYER_KMS_KEY_ID: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' && vars.SUI_DEPLOYER_KMS_KEY_ID || '' }}
+          DEPLOYER_KMS_KEY_ID: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' && secrets.SUI_DEPLOYER_KMS_KEY_ID || '' }}
           TARGET_ENV: ${{ inputs.env }}
           MODE: ${{ inputs.mode }}
           VERSION: ${{ inputs.version }}

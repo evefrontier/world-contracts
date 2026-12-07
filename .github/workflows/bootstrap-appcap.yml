@@ -4,7 +4,8 @@ name: Bootstrap MVR AppCap
 # mainnet with the SuiNS owner key and sends the AppCap to that env's deployer,
 # resolved from the same key deploy.yml signs with.
 # This mints a permanent SuiNS subname, so the `suins` environment must require
-# reviewers. It holds AWS_DEPLOY_ROLE_ARN, AWS_REGION and SUI_SUINS_KMS_KEY_ID.
+# reviewers. It holds secrets AWS_DEPLOY_ROLE_ARN and SUI_SUINS_KMS_KEY_ID and
+# var AWS_REGION.
 
 on:
   workflow_dispatch:
@@ -42,6 +43,10 @@ jobs:
       id-token: write
     outputs:
       address: ${{ steps.addr.outputs.address }}
+    # Role and key ARNs are secrets so public logs mask them; `if:` cannot
+    # read secrets, so KMS_ENABLED carries the on/off check.
+    env:
+      KMS_ENABLED: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
     steps:
       - name: Resolve image
         id: cfg
@@ -60,17 +65,18 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Configure AWS credentials
-        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        if: env.KMS_ENABLED == 'true'
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
 
       - name: Deployer address
         id: addr
         env:
           DEPLOYER_KEY: ${{ secrets.SUI_DEPLOYER_KEY }}
-          DEPLOYER_KMS_KEY_ID: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' && vars.SUI_DEPLOYER_KMS_KEY_ID || '' }}
+          DEPLOYER_KMS_KEY_ID: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' && secrets.SUI_DEPLOYER_KMS_KEY_ID || '' }}
           TARGET_ENV: ${{ inputs.env }}
         run: |
           docker pull -q "${{ steps.cfg.outputs.image }}" >/dev/null
@@ -103,7 +109,7 @@ jobs:
       - name: Validate inputs
         env:
           PACKAGES: ${{ inputs.packages }}
-          KMS_KEY_ID: ${{ vars.SUI_SUINS_KMS_KEY_ID }}
+          KMS_KEY_ID: ${{ secrets.SUI_SUINS_KMS_KEY_ID }}
         run: |
           [[ -n "$KMS_KEY_ID" ]] || { echo "ERROR: SUI_SUINS_KMS_KEY_ID is not set on the suins environment" >&2; exit 1; }
           for pkg in $PACKAGES; do
@@ -133,12 +139,13 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
 
       - name: Register MVR names
         env:
-          SUI_KMS_KEY_ID: ${{ vars.SUI_SUINS_KMS_KEY_ID }}
+          SUI_KMS_KEY_ID: ${{ secrets.SUI_SUINS_KMS_KEY_ID }}
           PACKAGES: ${{ inputs.packages }}
           RECIPIENT: ${{ needs.deployer.outputs.address }}
           TARGET_ENV: ${{ inputs.env }}
