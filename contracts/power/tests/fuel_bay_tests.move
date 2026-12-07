@@ -555,6 +555,7 @@ fun refit_load_on_another_bay_id_aborts() {
         fuel_capacity(),
         containment_rating(),
         load,
+        false,
         &clock,
         scenario.ctx(),
     );

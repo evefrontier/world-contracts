@@ -5,6 +5,15 @@
     "description": "TypeScript SDK for the EVE Frontier world-contracts",
     "license": "MIT",
     "author": "EVE Frontier",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/evefrontier/world-contracts.git",
+        "directory": "sdk/world-sdk"
+    },
+    "homepage": "https://github.com/evefrontier/world-contracts/tree/main/sdk/world-sdk#readme",
+    "bugs": {
+        "url": "https://github.com/evefrontier/world-contracts/issues"
+    },
     "main": "./dist/index.js",
     "types": "./dist/index.d.ts",
     "exports": {

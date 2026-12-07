@@ -16,7 +16,7 @@ on:
       env:
         description: Environment the MVR names are for
         type: choice
-        options: [dev, test, uat, live]
+        options: [dev, test, uat, ptu, live]
         required: true
       packages:
         description: Space-separated packages (e.g. "core character")

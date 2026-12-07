@@ -7,7 +7,7 @@ The key never leaves KMS. With no KMS settings, the scripts use the private keys
 
 | Key | Signs | Where |
 |---|---|---|
-| Deployer, one per env (dev, test, uat, live) | publish, upgrade, every MVR step, `configure-admins`, currency | GitHub environment of that env |
+| Deployer, one per env (dev, test, uat, ptu, live) | publish, upgrade, every MVR step, `configure-admins`, currency | GitHub environment of that env |
 | SuiNS owner (mainnet, owns `@evefrontier`) | one-time MVR name registration per package and env | GitHub environment `suins` |
 
 ## GitHub setup
@@ -16,7 +16,7 @@ Add these **variables** (not secrets; they are identifiers) to each GitHub envir
 
 | Environment | Variables |
 |---|---|
-| `dev`, `test`, `uat`, `live` | `AWS_DEPLOY_ROLE_ARN`, `AWS_REGION`, `SUI_DEPLOYER_KMS_KEY_ID` |
+| `dev`, `test`, `uat`, `ptu`, `live` | `AWS_DEPLOY_ROLE_ARN`, `AWS_REGION`, `SUI_DEPLOYER_KMS_KEY_ID` |
 | `suins` (add required reviewers) | `AWS_DEPLOY_ROLE_ARN`, `AWS_REGION`, `SUI_SUINS_KMS_KEY_ID` |
 
 When `AWS_DEPLOY_ROLE_ARN` is set, the workflow gets AWS access through GitHub OIDC and the KMS
@@ -45,7 +45,7 @@ private key. Set it on the command line for one run; the scripts ignore it in `.
 Do this once per env, starting with dev.
 
 1. Get the deployer address with `kms-signer.ts address`.
-2. Fund it: testnet faucet for dev, test, uat; SUI for live (a full world deploy costs ~10.5 SUI).
+2. Fund it: testnet faucet for dev, test, uat, ptu; SUI for live (a full world deploy costs ~10.5 SUI).
    Every env's deployer also needs a little **mainnet** SUI: a fresh deploy runs MVR
    `set-network` on mainnet, signed by the same key.
 3. If the env is already deployed, hand the old deployer's rights to the KMS address before

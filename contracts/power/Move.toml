@@ -7,10 +7,11 @@ core = { local = "../core" }
 creation = { local = "../creation" }
 variant = { local = "../variant" }
 
-# Per-env deploy targets. dev/test/uat are independent deployments on the same
+# Per-env deploy targets. dev/test/uat/ptu are independent deployments on the same
 # testnet chain (distinguished by name);
 [environments]
 dev = "4c78adac"
 test = "4c78adac"
 uat = "4c78adac"
+ptu = "4c78adac"
 # live = "35834a8a"

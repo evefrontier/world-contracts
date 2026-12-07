@@ -23,7 +23,7 @@ release image and localnet snapshot image are pushed to GHCR.
 | Tag | Use | Image tags pushed |
 |---|---|---|
 | `dev-vX.Y.Z` | dev builds | `dev-vX.Y.Z` only |
-| `vX.Y.Z` | stable releases (test, uat, live) | `X.Y.Z`, `X.Y`, `X`, `latest` |
+| `vX.Y.Z` | stable releases (test, uat, ptu, live) | `X.Y.Z`, `X.Y`, `X`, `latest` |
 
 ```bash
 git fetch --tags origin
@@ -34,6 +34,19 @@ git push origin dev-v1.2.0
 
 Wait for the **Release** run for that tag to go green before deploying.
 
+## Publishing the SDK
+
+The same stable tag publishes [`@evefrontier/world-sdk`](../sdk/world-sdk) to npm: tag `vX.Y.Z`
+publishes version `X.Y.Z`. **Publish SDK** ([`publish-sdk.yml`](../.github/workflows/publish-sdk.yml))
+checks that the tag is on `main`, waits for approval in the `npm` environment, then publishes with
+npm trusted publishing (OIDC) and provenance. There is no npm token.
+
+`dev-vX.Y.Z` tags and PRs that touch the SDK only run a dry run (`npm publish --dry-run`).
+
+The SDK bundles `deployments/<env>/world.json` as presets (chain id and shared objects; package ids
+resolve by MVR name at runtime). A tag cut before an env's first deploy ships without that env's
+preset until the next release.
+
 ## Deploying
 
 Deploys are manual: **Actions → Deploy World** ([`deploy.yml`](../.github/workflows/deploy.yml))
@@ -43,7 +56,7 @@ Run them **from `main`**.
 | Input | Meaning |
 |---|---|
 | `image_tag` | The released image to deploy, e.g. `dev-v1.2.0`, or `1.2.0` for stable tag `v1.2.0` (stable images drop the `v`) |
-| `env` | `dev`, `test`, `uat` or `live` (`live` is mainnet; the rest are testnet) |
+| `env` | `dev`, `test`, `uat`, `ptu` or `live` (`live` is mainnet; the rest are testnet) |
 | `mode` | `upgrade`: new version of the existing packages. `deploy`: fresh publish plus MVR `set_network` |
 | `version` | On-chain package version the MVR git metadata is recorded for (`1` after a fresh publish, then `2`, `3`, … per upgrade) |
 
@@ -54,8 +67,10 @@ Each GitHub environment holds its own keys and rules:
 | `dev` | none | `main` |
 | `test` | none | `main` |
 | `uat` | `smart-contract-services` | `main` |
+| `ptu` | `smart-contract-services` | `main` |
 | `live` | `smart-contract-services`, not the person who started it | `main` |
 | `suins` | `smart-contract-services`, not the person who started it | `main` |
+| `npm` | `smart-contract-services`, not the person who started it | `v*.*.*` tags |
 
 After the deploy, the workflow opens a **`deploy(<env>): <image_tag>`** PR into `main` with the
 updated `contracts/*/Published.toml` and `deployments/<env>/world.json`. Review and merge it: those
@@ -65,7 +80,7 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 
 - **Dev:** merge PRs → tag `dev-vX.Y.Z` → Release → Deploy World (`env: dev`, `mode: upgrade`) →
   merge the records PR.
-- **Stable:** tag `vX.Y.Z` → Release → Deploy World (`image_tag: X.Y.Z`) to `test`, then `uat`,
+- **Stable:** tag `vX.Y.Z` → Release → Deploy World (`image_tag: X.Y.Z`) to `test`, then `uat` and `ptu`,
   then `live`, approving each → merge each records PR.
 - **Currency:** same, with **Deploy Currency**. Its `mode` defaults to `deploy`; use `upgrade` for an
   existing currency package.
@@ -73,10 +88,10 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 ### First deploy to an environment
 
 `upgrade` needs the environment in each `contracts/*/Published.toml`; today only `dev` is recorded,
-so the first v1 deploy to `test`, `uat` or `live` must use `mode: deploy`, `version: 1`.
+so the first v1 deploy to `test`, `uat`, `ptu` or `live` must use `mode: deploy`, `version: 1`.
 
 `deploy` checks that `deployments/<env>/world.json` has an MVR `appCap` for every world package.
-`test`, `uat` and `live` lack them for `creation`, `variant`, `power`, `generic_module` and
+`ptu` has none yet; `test`, `uat` and `live` lack them for `creation`, `variant`, `power`, `generic_module` and
 `killmail`. Before the first deploy, register each missing one (once, by hand, with the
 `@evefrontier` mainnet key active) and merge the updated `world.json` into `main`:
 
@@ -89,6 +104,8 @@ If the AppCap already exists, record it with `./scripts/mvr.sh set-appcap <env> 
 ## Other workflows
 
 - **Pull Request Validation** ([`pr.yml`](../.github/workflows/pr.yml)) runs on every PR into `main`.
+- **Publish SDK** ([`publish-sdk.yml`](../.github/workflows/publish-sdk.yml)) publishes the SDK to
+  npm on `vX.Y.Z` tags; see [Publishing the SDK](#publishing-the-sdk).
 - **Publish Integration Image** ([`publish-integration-image.yml`](../.github/workflows/publish-integration-image.yml))
   rebuilds the integration image when its Dockerfile, entrypoints, genesis files or `.nvmrc` change
   on `main`, or on demand.

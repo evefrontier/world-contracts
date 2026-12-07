@@ -3,7 +3,7 @@
 # Currency is separate: ./scripts/deploy-currency.sh
 # Assumes the target node is already running (for localnet, start it separately).
 #
-# Usage: ./scripts/deploy-world.sh [localnet|dev|test|uat|live] [deploy|publish|upgrade]
+# Usage: ./scripts/deploy-world.sh [localnet|dev|test|uat|ptu|live] [deploy|publish|upgrade]
 source "$(dirname "$0")/lib.sh"
 
 # Packages in dependency order. creation and variant depend on core; power on core and creation;
@@ -22,7 +22,7 @@ start_logging "$ENV" "deploy-world ($MODE)"
 case "$MODE" in
     deploy|publish) MODE="publish" ;;
     upgrade) ;;
-    *) echo "Usage: $0 [localnet|dev|test|uat|live] [deploy|publish|upgrade]" >&2; exit 1 ;;
+    *) echo "Usage: $0 [localnet|dev|test|uat|ptu|live] [deploy|publish|upgrade]" >&2; exit 1 ;;
 esac
 
 ensure_client_env "$ENV" "$(get_rpc "$ENV")"

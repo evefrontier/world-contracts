@@ -22,25 +22,25 @@ get_env() {
     local env="${1:-${DEPLOY_ENV:-${SUI_NETWORK:-localnet}}}"
     [[ "$env" == "local" ]] && env="localnet"
     case "$env" in
-        localnet|dev|test|uat|live) echo "$env" ;;
-        *) echo "get_env: unknown env '$env' (want localnet|dev|test|uat|live)" >&2; exit 1 ;;
+        localnet|dev|test|uat|ptu|live) echo "$env" ;;
+        *) echo "get_env: unknown env '$env' (want localnet|dev|test|uat|ptu|live)" >&2; exit 1 ;;
     esac
 }
 
 get_network() {
     case "$1" in
-        localnet)      echo "localnet" ;;
-        dev|test|uat)  echo "testnet" ;;
-        live)          echo "mainnet" ;;
+        localnet)         echo "localnet" ;;
+        dev|test|uat|ptu) echo "testnet" ;;
+        live)             echo "mainnet" ;;
         *) echo "get_network: unknown env '$1'" >&2; exit 1 ;;
     esac
 }
 
 get_rpc() {
     case "$1" in
-        localnet)      echo "http://127.0.0.1:9000" ;;
-        dev|test|uat)  echo "https://fullnode.testnet.sui.io:443" ;;
-        live)          echo "https://fullnode.mainnet.sui.io:443" ;;
+        localnet)         echo "http://127.0.0.1:9000" ;;
+        dev|test|uat|ptu) echo "https://fullnode.testnet.sui.io:443" ;;
+        live)             echo "https://fullnode.mainnet.sui.io:443" ;;
         *) echo "get_rpc: unknown env '$1'" >&2; exit 1 ;;
     esac
 }
@@ -97,7 +97,7 @@ import_key() {
 }
 
 # publish builds for the active client env and writes [published.<active-env>],
-# so the client env name must equal the Move env name (dev/test/uat).
+# so the client env name must equal the Move env name (dev/test/uat/ptu).
 ensure_client_env() {
     local env=$1 rpc=$2
     sui client switch --env "$env" >/dev/null 2>&1 \

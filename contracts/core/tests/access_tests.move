@@ -312,3 +312,54 @@ fun member_completes_through_manifest() {
     ts::return_shared(e);
     scenario.end();
 }
+
+// === Deleted manifest ===
+
+#[test]
+fun deleted_manifest_leaves_owner_only() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let creation_id = shared_entity(&mut scenario, 1, OWNER);
+
+    ts::next_tx(&mut scenario, OWNER);
+    let manifest_cap = manifest::new(string::utf8(b"members"), scenario.ctx());
+    let manifest_id = manifest_cap.manifest_id();
+    transfer::public_transfer(manifest_cap, OWNER);
+
+    ts::next_tx(&mut scenario, ADMIN);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    let policy = e.policy_mut();
+    policy.set_open(true);
+    policy.set_rule(
+        rule_key<Perm>(option::none()),
+        vector[manifest::member_requirement(manifest_id)],
+    );
+    ts::return_shared(e);
+    let acl = take_acl(&scenario);
+    let listed = ts::take_shared_by_id<Manifest>(&scenario, manifest_id);
+    let mut req = manifest::request_admin_delete();
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    listed.delete(req, vector[]);
+    ts::return_shared(acl);
+
+    // A rule naming the deleted manifest still beats open, and nobody can meet it.
+    ts::next_tx(&mut scenario, PLAYER);
+    assert!(!ts::has_most_recent_shared<Manifest>());
+    let e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    let req = resolve(&e, option::none());
+    assert!(next_member(&req) == manifest_id);
+    req.destroy();
+    ts::return_shared(e);
+
+    // The owner still gets through.
+    ts::next_tx(&mut scenario, OWNER);
+    let e = ts::take_shared_by_id<Entity>(&scenario, creation_id);
+    let cap = ts::take_from_sender<AccessCap>(&scenario);
+    let mut req = request_for(&e, option::none(), access::requirement<Perm>());
+    access::verify_owner(&e, &mut req, &cap);
+    assert!(req.requires().is_empty());
+    req.destroy();
+    ts::return_to_sender(&scenario, cap);
+    ts::return_shared(e);
+    scenario.end();
+}

@@ -36,7 +36,7 @@ fun module_data_2(): vector<u8> {
 fun claim_with_grid(registry: &mut ObjectRegistry, acl: &AdminACL, ctx: &mut TxContext): Entity {
     let mut entity = claim(registry, acl, 1, ctx);
     let clock = clock::create_for_testing(ctx);
-    let mut req = power_grid::install(&mut entity, &clock, ctx);
+    let mut req = power_grid::install(&mut entity, false, &clock, ctx);
     admin_service::verify_admin(&mut req, acl, ctx);
     entity.complete_request(req);
     clock.destroy_for_testing();
@@ -63,6 +63,7 @@ fun install_generic(
         power_grid::firm(),
         0,
         0,
+        false,
         &clock,
         ctx,
     );
@@ -102,7 +103,7 @@ fun share_grid_in_tenant(scenario: &mut ts::Scenario, id: u64, tenant: vector<u8
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     let clock = clock::create_for_testing(scenario.ctx());
-    let mut req = power_grid::install(&mut entity, &clock, scenario.ctx());
+    let mut req = power_grid::install(&mut entity, false, &clock, scenario.ctx());
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     clock.destroy_for_testing();

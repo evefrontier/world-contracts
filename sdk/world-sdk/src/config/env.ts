@@ -15,6 +15,7 @@ const ENV_PROFILES: Record<Env, EnvProfile> = {
   local: { network: 'localnet', mvrMode: 'overrides', suffix: '' },
   dev: { network: 'testnet', mvrMode: 'registry', suffix: '-dev' },
   uat: { network: 'testnet', mvrMode: 'registry', suffix: '-uat' },
+  ptu: { network: 'testnet', mvrMode: 'registry', suffix: '-ptu' },
   test: { network: 'testnet', mvrMode: 'registry', suffix: '-test' },
   live: { network: 'mainnet', mvrMode: 'registry', suffix: '' },
 }

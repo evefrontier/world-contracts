@@ -84,7 +84,7 @@ docker run --rm \
   world-contracts:latest
 ```
 
-On failure, check `deployments/<env>/deploy.log`. Shared environments (`dev`, `test`, `uat`,
+On failure, check `deployments/<env>/deploy.log`. Shared environments (`dev`, `test`, `uat`, `ptu`,
 `live`) are deployed by the GitHub workflows, not by hand: see [docs/releasing.md](docs/releasing.md).
 
 ## Localnet snapshot image

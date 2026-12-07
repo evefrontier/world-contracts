@@ -31,8 +31,8 @@ public struct GenericModule has store {
 
 // === Public Functions ===
 
-/// Install a generic module and connect it to the power grid. Aborts if the
-/// Creation has no grid.
+/// Install a generic module and connect it to the power grid, desired `online` or
+/// offline. Aborts if the Creation has no grid.
 public fun install(
     entity: &mut Entity,
     component_id: u64,
@@ -43,6 +43,7 @@ public fun install(
     draw_kind: DrawKind,
     priority: u64,
     line_loss: u64,
+    online: bool,
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
@@ -64,6 +65,7 @@ public fun install(
         entity,
         component_id,
         power,
+        online,
         generic_module_permit(),
         clock,
     );

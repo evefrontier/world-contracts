@@ -17,7 +17,14 @@ import type { Env, WorldConfig } from '../src/config/types.js'
 const KMS_KEY_ID = process.env.SUI_KMS_KEY_ID
 loadDotenv()
 
-const VALID_ENVS: readonly Env[] = ['local', 'dev', 'uat', 'test', 'live']
+const VALID_ENVS: readonly Env[] = [
+  'local',
+  'dev',
+  'uat',
+  'ptu',
+  'test',
+  'live',
+]
 
 function isEnv(value: string): value is Env {
   return (VALID_ENVS as readonly string[]).includes(value)

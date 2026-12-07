@@ -68,12 +68,13 @@ public struct DesiredStateChanged has copy, drop {
 // === Public Functions ===
 
 /// Connect the installed module of type `Module` to the grid with `module_spec`. Called
-/// from the module's own install, after `entity.install`. The module starts
-/// desired offline and drawing nothing. Aborts if the grid is not installed.
+/// from the module's own install, after `entity.install`. The module starts desired
+/// `online` or offline. Aborts if the grid is not installed.
 public fun connect<Module: store>(
     entity: &mut Entity,
     module_id: u64,
     module_spec: ModulePowerSpec,
+    online: bool,
     _: Permit<Module>,
     clock: &Clock,
 ) {
@@ -86,8 +87,10 @@ public fun connect<Module: store>(
     let line_loss = module_spec.spec_line_loss();
     let priority = module_spec.spec_priority();
     grid.connect_module(module_id, module_spec);
+    if (online) grid.set_module_desired_online(module_id, true);
     grid.regrant(entity_id);
     event::emit(ModuleConnected { entity_id, module_id, line_loss, priority });
+    if (online) event::emit(DesiredStateChanged { entity_id, module_id, online });
 }
 
 /// Disconnect a module from the grid, releasing its grant. Called from the module's

@@ -133,7 +133,7 @@ public fun setup_entity(
     let mut registry = take_registry(scenario);
     let acl = take_acl(scenario);
     let mut entity = claim(&mut registry, &acl, 1, scenario.ctx());
-    let mut req = power_grid::install(&mut entity, clock, scenario.ctx());
+    let mut req = power_grid::install(&mut entity, false, clock, scenario.ctx());
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     max_outputs_mw.length().do!(|i| {
@@ -146,6 +146,7 @@ public fun setup_entity(
             max_outputs_mw[i],
             impulse_limits[i],
             VOLATILITY_LIMIT,
+            false,
             clock,
             scenario.ctx(),
         );
@@ -158,6 +159,7 @@ public fun setup_entity(
         option::none(),
         FUEL_CAPACITY * KG,
         CONTAINMENT_RATING,
+        false,
         clock,
         scenario.ctx(),
     );
@@ -200,12 +202,24 @@ public fun install_layout(entity: &mut Entity, acl: &AdminACL, ctx: &mut TxConte
     layout::install_for_testing(entity, acl, COMMAND_MODULE_ID, ctx);
 }
 
-/// Install a `Consumer` under `module_id` with `spec`, connecting it to the grid.
+/// Install a `Consumer` under `module_id` with `spec`, connecting it to the grid desired offline.
 public fun install_module(
     scenario: &mut ts::Scenario,
     entity_id: ID,
     module_id: u64,
     spec: ModulePowerSpec,
+    clock: &Clock,
+) {
+    install_module_in_state(scenario, entity_id, module_id, spec, false, clock);
+}
+
+/// Install a `Consumer` under `module_id` with `spec`, connecting it to the grid desired `online`.
+public fun install_module_in_state(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    module_id: u64,
+    spec: ModulePowerSpec,
+    online: bool,
     clock: &Clock,
 ) {
     ts::next_tx(scenario, ADMIN);
@@ -223,6 +237,7 @@ public fun install_module(
         &mut entity,
         module_id,
         spec,
+        online,
         std::internal::permit<Consumer>(),
         clock,
     );
@@ -418,6 +433,33 @@ public fun install_generator(
     volatility_limit: u64,
     clock: &Clock,
 ) {
+    install_generator_in_state(
+        scenario,
+        entity_id,
+        generator_id,
+        fuel_type,
+        selectable_fuel_types,
+        max_output_mw,
+        impulse_limit,
+        volatility_limit,
+        false,
+        clock,
+    );
+}
+
+/// Install Generator `generator_id`, `online` or offline.
+public fun install_generator_in_state(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    generator_id: u64,
+    fuel_type: u64,
+    selectable_fuel_types: vector<u64>,
+    max_output_mw: u64,
+    impulse_limit: u64,
+    volatility_limit: u64,
+    online: bool,
+    clock: &Clock,
+) {
     ts::next_tx(scenario, ADMIN);
     let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
     let acl = take_acl(scenario);
@@ -430,6 +472,7 @@ public fun install_generator(
         max_output_mw,
         impulse_limit,
         volatility_limit,
+        online,
         clock,
         scenario.ctx(),
     );
@@ -527,6 +570,18 @@ public fun install_fuel_at_scale(
     capacity: u64,
     clock: &Clock,
 ) {
+    install_fuel_in_state(scenario, entity_id, fuel_bay_id, capacity, false, clock);
+}
+
+/// Install empty fuel bay `fuel_bay_id` with `capacity` nano-m³, `online` or offline.
+public fun install_fuel_in_state(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    fuel_bay_id: u64,
+    capacity: u64,
+    online: bool,
+    clock: &Clock,
+) {
     ts::next_tx(scenario, ADMIN);
     let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
     let acl = take_acl(scenario);
@@ -536,6 +591,7 @@ public fun install_fuel_at_scale(
         option::none(),
         capacity,
         CONTAINMENT_RATING,
+        online,
         clock,
         scenario.ctx(),
     );
@@ -664,6 +720,7 @@ public fun refit_stash(
         capacity * KG,
         CONTAINMENT_RATING,
         load,
+        false,
         clock,
         scenario.ctx(),
     );
@@ -1167,7 +1224,7 @@ public fun setup_empty_grid(scenario: &mut ts::Scenario, game_id: u64, clock: &C
     let mut registry = take_registry(scenario);
     let acl = take_acl(scenario);
     let mut entity = claim(&mut registry, &acl, game_id, scenario.ctx());
-    let mut req = power_grid::install(&mut entity, clock, scenario.ctx());
+    let mut req = power_grid::install(&mut entity, false, clock, scenario.ctx());
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     let entity_id = entity.id();
@@ -1190,7 +1247,7 @@ public fun setup_empty_grid_in_tenant(
     let (mut entity, mut req) = entity::new(&mut registry, game_id, string::utf8(tenant));
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
-    let mut req = power_grid::install(&mut entity, clock, scenario.ctx());
+    let mut req = power_grid::install(&mut entity, false, clock, scenario.ctx());
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     let entity_id = entity.id();

@@ -12,12 +12,12 @@ concurrency:
 
 jobs:
   changes:
-    name: Detect docs-only changes
+    name: Detect changes that skip integration
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
     outputs:
-      docs_only: ${{ steps.files.outputs.docs_only }}
+      skip_integration: ${{ steps.files.outputs.skip_integration }}
     steps:
       - name: List changed files
         id: files
@@ -30,15 +30,20 @@ jobs:
           # The PR-files API lists at most 3000 files; past that, some could be
           # code, so run integration.
           if (( CHANGED_FILES >= 3000 )); then
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            echo "docs_only=false (changed_files=$CHANGED_FILES exceeds API limit)"
+            echo "skip_integration=false" >> "$GITHUB_OUTPUT"
+            echo "skip_integration=false (changed_files=$CHANGED_FILES exceeds API limit)"
             exit 0
           fi
           files="$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')"
-          code="$(grep -vE '(\.md$|^docs/|^LICENSE$|(^|/)env\.example$)' <<<"$files" || true)"
-          if [[ -n "$files" && -z "$code" ]]; then docs_only=true; else docs_only=false; fi
-          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
-          echo "docs_only=$docs_only"
+          # Docs, and the deployment records a deploy commits (Published.toml,
+          # world.json). Integration publishes a fresh localnet world and reads
+          # neither; the Contracts check still builds every package.
+          docs='(\.md$|^docs/|^LICENSE$|(^|/)env\.example$)'
+          records='(^contracts/[^/]+/Published\.toml$|^deployments/[^/]+/world\.json$)'
+          code="$(grep -vE "$docs|$records" <<<"$files" || true)"
+          if [[ -n "$files" && -z "$code" ]]; then skip=true; else skip=false; fi
+          echo "skip_integration=$skip" >> "$GITHUB_OUTPUT"
+          echo "skip_integration=$skip"
 
   sdk:
     name: SDK (format, typecheck, test)
@@ -92,22 +97,23 @@ jobs:
     # unit/build checks pass. v1 integration is simulation-only, so it is safe
     # to gate merges on it pre-merge. Skipped while the PR is a draft so commits
     # can iterate freely; mark the PR ready for review to run it. Also skipped
-    # when only docs changed (*.md, docs/, LICENSE, env.example). A skipped job
-    # satisfies the required check. If `changes` fails, docs_only is empty and
-    # this still runs.
+    # when only docs (*.md, docs/, LICENSE, env.example) or deployment records
+    # (contracts/*/Published.toml, deployments/*/world.json) changed. A skipped
+    # job satisfies the required check. If `changes` fails, skip_integration is
+    # empty and this still runs.
     if: >-
       !cancelled()
       && github.event.pull_request.draft == false
       && needs.sdk.result == 'success'
       && needs.contracts.result == 'success'
-      && needs.changes.outputs.docs_only != 'true'
+      && needs.changes.outputs.skip_integration != 'true'
     needs: [changes, sdk, contracts]
     permissions:
       contents: read
       packages: read
     env:
       # Pin digest (not :latest). Bump after a successful Publish Integration Image run.
-      IMAGE: ghcr.io/${{ github.repository_owner }}/world-integration:c1411d6ff68cd5a6911dae28717e3304223debe3@sha256:1b0ac67f43942179a658748e6567de3b57132d102787ada1ab72414d04d54afd
+      IMAGE: ghcr.io/${{ github.repository_owner }}/world-integration:637d0bdcd1c48d5304defb3ea6940443da7ac398@sha256:02387c50b1071d6e2b13cfdbc7741faf6f3aca3d592ea4eb805b2ace1b7a3a48
     steps:
       - uses: actions/checkout@v7
 

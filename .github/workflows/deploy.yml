@@ -14,7 +14,7 @@ on:
       env:
         description: Target environment
         type: choice
-        options: [dev, test, uat, live]
+        options: [dev, test, uat, ptu, live]
         required: true
       mode:
         description: deploy (new publish + MVR set_network) or upgrade (existing lineage, target network only)
@@ -62,7 +62,7 @@ jobs:
           image="${REGISTRY}/${{ github.repository_owner }}/${IMAGE_NAME}:${IMAGE_TAG}"
           echo "image=${image,,}" >> "$GITHUB_OUTPUT"
           case "${{ inputs.env }}" in
-            dev|test|uat) echo "net=testnet" >> "$GITHUB_OUTPUT" ;;
+            dev|test|uat|ptu) echo "net=testnet" >> "$GITHUB_OUTPUT" ;;
             live)         echo "net=mainnet" >> "$GITHUB_OUTPUT" ;;
           esac
 
@@ -131,9 +131,22 @@ jobs:
         if: always()
         run: docker rm -f "deploy-${{ github.run_id }}-${{ github.run_attempt }}" 2>/dev/null || true
 
+      # A PR opened with GITHUB_TOKEN starts no workflows, so the required
+      # checks would never report. Open it as the records GitHub App instead.
+      - name: Mint records PR token
+        id: app-token
+        if: vars.RECORDS_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RECORDS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RECORDS_APP_PRIVATE_KEY }}
+          # Token is limited to this repo; only what opening a PR needs.
+          permission-contents: read
+          permission-pull-requests: write
+
       - name: Open deployment records PR
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           IMAGE_TAG: ${{ inputs.image_tag }}
           VERSION: ${{ inputs.version }}
         run: |
@@ -148,10 +161,13 @@ jobs:
           fi
           branch="deploy-records/${{ inputs.env }}-${{ github.run_id }}"
           title="deploy(${{ inputs.env }}): $IMAGE_TAG"
-          git commit -m "$title [skip ci]"
+          git commit -m "$title"
           git push origin "HEAD:${branch}"
           # PR creation may be blocked by org policy; the records branch is
           # already pushed, so print a link to open it.
+          if [[ -z "${{ steps.app-token.outputs.token }}" ]]; then
+            echo "::warning::RECORDS_APP_CLIENT_ID not set; the PR is opened with GITHUB_TOKEN and its checks will not run."
+          fi
           gh pr create \
             --base "$GITHUB_REF_NAME" \
             --head "$branch" \

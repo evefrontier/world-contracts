@@ -4,18 +4,18 @@
 
 [published.dev]
 chain-id = "4c78adac"
-published-at = "0x211497dba39d5f9da5f727d42217d1a4a9410c4a7e1877bdb2d4341d32427801"
-original-id = "0x211497dba39d5f9da5f727d42217d1a4a9410c4a7e1877bdb2d4341d32427801"
+published-at = "0xc498c6fe65c06e0bdfc82f077716cbe76298861e5db9ae5f631a6f68449fe4b2"
+original-id = "0xc498c6fe65c06e0bdfc82f077716cbe76298861e5db9ae5f631a6f68449fe4b2"
 version = 1
 toolchain-version = "1.78.0"
 build-config = { flavor = "sui", edition = "2024" }
-upgrade-capability = "0x759527874739dbc0e5caa66f0f21453b3b5976a8477597fa0dafc897ded4c630"
+upgrade-capability = "0x1112e49b4e139dcd46d9c7e75ce6fdc23470ea9d8dff8dba9de11405def17e1f"
 
 [published.test]
 chain-id = "4c78adac"
-published-at = "0x32f79256ef545d46d3364ec7384f26a5f6bb668517d0f08048ca6efdab5d86b4"
-original-id = "0x32f79256ef545d46d3364ec7384f26a5f6bb668517d0f08048ca6efdab5d86b4"
+published-at = "0x9eecd15db9ce2454810e05a83572723f8c574ac21bdb131bf93c576f3295628b"
+original-id = "0x9eecd15db9ce2454810e05a83572723f8c574ac21bdb131bf93c576f3295628b"
 version = 1
 toolchain-version = "1.78.0"
 build-config = { flavor = "sui", edition = "2024" }
-upgrade-capability = "0x3dab8fb67af7275ba0afeddcd3a1ca084a48cf68d260a0b181e30d55fce0152b"
+upgrade-capability = "0x65d7618c329640012d2aeeeb56629921b60804916d45319b221386a22b5b3aec"
