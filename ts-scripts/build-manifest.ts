@@ -2,7 +2,7 @@
  * Build a deployment manifest (world.json) from a deploy.
  *
  * Package ids/upgrade-caps come from the canonical source per env: localnet
- * derives them from `sui client test-publish` JSON; named envs (dev/test/uat/live)
+ * derives them from `sui client test-publish` JSON; named envs (dev/test/uat/ptu/live)
  * read the committed contracts/<pkg>/Published.toml [published.<env>], so upgrades
  * (which reuse the UpgradeCap and create nothing) work too. Shared objects (e.g.
  * the core ObjectRegistry) are read from publish JSON when present and otherwise

@@ -73,7 +73,7 @@ on-chain create arg). Use the ids from that file.
 
 Env-agnostic deploy vehicle: given `SUI_NETWORK` + `DEPLOYER_PRIVATE_KEY` (via
 `.env` or env vars) it deploys the world and writes `world.json`. Logical envs
-(dev/uat/test/live) and MVR are handled by a separate downstream workflow.
+(dev/uat/ptu/test/live) and MVR are handled by a separate downstream workflow.
 
 ```bash
 docker compose -f docker/compose.yml run --rm deploy   # reads ../.env

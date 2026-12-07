@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy the EVE currency package (independent of world redeploys).
 #
-# Usage: ./scripts/deploy-currency.sh [localnet|dev|test|uat|live] [deploy|publish|upgrade]
+# Usage: ./scripts/deploy-currency.sh [localnet|dev|test|uat|ptu|live] [deploy|publish|upgrade]
 # For localnet: run deploy-world.sh first so deployments/<env>/Pub.<env>.toml exists.
 source "$(dirname "$0")/lib.sh"
 
@@ -18,7 +18,7 @@ start_logging "$ENV" "deploy-currency ($MODE)"
 case "$MODE" in
     deploy|publish) MODE="publish" ;;
     upgrade) ;;
-    *) echo "Usage: $0 [localnet|dev|test|uat|live] [deploy|publish|upgrade]" >&2; exit 1 ;;
+    *) echo "Usage: $0 [localnet|dev|test|uat|ptu|live] [deploy|publish|upgrade]" >&2; exit 1 ;;
 esac
 
 ensure_client_env "$ENV" "$(get_rpc "$ENV")"

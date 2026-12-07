@@ -1,4 +1,4 @@
-export type Env = 'local' | 'dev' | 'uat' | 'test' | 'live'
+export type Env = 'local' | 'dev' | 'uat' | 'ptu' | 'test' | 'live'
 
 export type Network = 'localnet' | 'testnet' | 'mainnet'
 
