@@ -109,13 +109,14 @@ jobs:
       - name: Validate inputs
         env:
           PACKAGES: ${{ inputs.packages }}
+          TARGET_ENV: ${{ inputs.env }}
           KMS_KEY_ID: ${{ secrets.SUI_SUINS_KMS_KEY_ID }}
         run: |
           [[ -n "$KMS_KEY_ID" ]] || { echo "ERROR: SUI_SUINS_KMS_KEY_ID is not set on the suins environment" >&2; exit 1; }
           for pkg in $PACKAGES; do
             [[ -d "contracts/$pkg" && "$pkg" =~ ^[a-z_]+$ ]] || { echo "ERROR: unknown package '$pkg'" >&2; exit 1; }
           done
-          [[ -f "deployments/${{ inputs.env }}/world.json" ]] || { echo "ERROR: deployments/${{ inputs.env }}/world.json missing" >&2; exit 1; }
+          [[ -f "deployments/$TARGET_ENV/world.json" ]] || { echo "ERROR: deployments/$TARGET_ENV/world.json missing" >&2; exit 1; }
 
       - name: Resolve image
         id: cfg
@@ -199,27 +200,29 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          APP_TOKEN_SET: ${{ steps.app-token.outputs.token != '' }}
           IMAGE_TAG: ${{ inputs.image_tag }}
           PACKAGES: ${{ inputs.packages }}
+          TARGET_ENV: ${{ inputs.env }}
           DEPLOYER: ${{ needs.deployer.outputs.address }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add "deployments/${{ inputs.env }}/world.json"
+          git add "deployments/$TARGET_ENV/world.json"
           if git diff --cached --quiet; then
             echo "No AppCaps recorded."
             exit 0
           fi
-          branch="appcap-records/${{ inputs.env }}-${{ github.run_id }}"
-          title="mvr(${{ inputs.env }}): bootstrap AppCaps for $PACKAGES"
+          branch="appcap-records/$TARGET_ENV-$GITHUB_RUN_ID"
+          title="mvr($TARGET_ENV): bootstrap AppCaps for $PACKAGES"
           git commit -m "$title"
           git push origin "HEAD:${branch}"
-          if [[ -z "${{ steps.app-token.outputs.token }}" ]]; then
+          if [[ "$APP_TOKEN_SET" != "true" ]]; then
             echo "::warning::RECORDS_APP_CLIENT_ID not set; the PR is opened with GITHUB_TOKEN and its checks will not run."
           fi
           gh pr create \
             --base "$GITHUB_REF_NAME" \
             --head "$branch" \
             --title "$title" \
-            --body "AppCaps registered on mainnet by the SuiNS owner key and sent to the ${{ inputs.env }} deployer \`$DEPLOYER\` (image \`$IMAGE_TAG\`)." \
+            --body "AppCaps registered on mainnet by the SuiNS owner key and sent to the $TARGET_ENV deployer \`$DEPLOYER\` (image \`$IMAGE_TAG\`)." \
             || echo "PR creation blocked; open one from: https://github.com/${{ github.repository }}/compare/${GITHUB_REF_NAME}...${branch}?expand=1"
