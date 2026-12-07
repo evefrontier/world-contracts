@@ -430,5 +430,4 @@ Creations and updates everywhere at once; builders reuse the same policy for
 their own rules, permissions and lists; the owner cap can live in any contract.
 
 **Harder:** every owner-gated handler moves to a named permission; frequent removals need a transaction (a list is stale
-until edited); the game server still checks what the chain can't see: presence, `UseModule`,
-Command Module Shells and the claiming character.
+until edited); the game server still checks what the chain can't see.
