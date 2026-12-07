@@ -4,12 +4,12 @@
 
 [published.dev]
 chain-id = "4c78adac"
-published-at = "0x7f621d05ad4a3f123c017e2fdda5dd5a4defb916db2c82e4851f5753d097411d"
-original-id = "0x7f621d05ad4a3f123c017e2fdda5dd5a4defb916db2c82e4851f5753d097411d"
+published-at = "0xaad65ce9e9085c3674fd020c4d11af5d9c8af723078254503ae0aae7a67d5910"
+original-id = "0xaad65ce9e9085c3674fd020c4d11af5d9c8af723078254503ae0aae7a67d5910"
 version = 1
 toolchain-version = "1.78.0"
 build-config = { flavor = "sui", edition = "2024" }
-upgrade-capability = "0x46c8be2df356c7f3d085782310a75652f01ba27191df3bef03b9951c89105ba4"
+upgrade-capability = "0xb3bf1824ddcfe9b2011001f2ed0565fe65b515560f2c9c039f70f2ecf8b24558"
 
 [published.test]
 chain-id = "4c78adac"
