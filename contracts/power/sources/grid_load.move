@@ -1,11 +1,11 @@
-/// Module connect, disconnect, priority and desired state. A module connects to
-/// the grid inside its own install and disconnects inside its own uninstall.
-/// The owner sets a module's desired state, and `power_grid` derives the
-/// grant. Only the module's own package can call `connect` or `disconnect`,
+/// Module connect, disconnect, priority, desired state and power spec. A module
+/// connects to the grid inside its own install and disconnects inside its own
+/// uninstall. The owner sets a module's desired state, the admin can change its
+/// draw, and `power_grid` derives the grant. Only the module's own package can call `connect` or `disconnect`,
 /// since both take its `Permit<Module>`.
 module power::grid_load;
 
-use core::{access, entity::Entity, request::Request, requirement::Requirement};
+use core::{access, admin_service, entity::Entity, request::Request, requirement::Requirement};
 use power::power_grid::{Self, DrawKind, ModulePowerSpec, PowerGrid};
 use std::internal::Permit;
 use sui::{bcs, clock::Clock, event};
@@ -56,6 +56,14 @@ public struct PriorityChanged has copy, drop {
     module_id: u64,
     /// Priority group the module moved into.
     priority: u64,
+}
+
+/// The admin changed a module's draw.
+public struct PowerSpecChanged has copy, drop {
+    entity_id: ID,
+    module_id: u64,
+    power_req: u64,
+    draw_kind: DrawKind,
 }
 
 /// The owner set a module's desired state.
@@ -197,6 +205,34 @@ public fun set_desired_state(
     req.enqueue(frame);
 }
 
+/// Change a connected module's `power_req` and `draw_kind`, keeping its
+/// priority, line loss and desired state. Works while the module is online. The
+/// grid regrants: like `set_desired_state`, a Firm draw above capacity trips it
+/// unless the action also holds a `fits_requirement`. The request needs an
+/// `admin_set_power_spec_requirement`, and the frame then requires the admin.
+public fun admin_set_power_spec(
+    entity: &mut Entity,
+    req: &mut Request,
+    module_id: u64,
+    power_req: u64,
+    draw_kind: DrawKind,
+    clock: &Clock,
+) {
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_power_spec_permit(),
+    );
+    grid.assert_module_connected(module_id);
+    grid.settle(clock);
+    grid.set_module_power(module_id, power_req, draw_kind);
+    grid.regrant(entity_id);
+    event::emit(PowerSpecChanged { entity_id, module_id, power_req, draw_kind });
+    frame.require(admin_service::admin_requirement());
+    req.enqueue(frame);
+}
+
 /// Abort unless the module in the next `OnlineRequirement` holds a grant of the
 /// required draw kind and size. Settles first, so a grid that
 /// ran out of fuel since the last touch fails here.
@@ -248,6 +284,12 @@ public fun module_disconnected_fields(disconnected: &ModuleDisconnected): (ID, u
 #[test_only]
 public fun priority_changed_fields(changed: &PriorityChanged): (ID, u64, u64) {
     (changed.entity_id, changed.module_id, changed.priority)
+}
+
+/// `(entity_id, module_id, power_req, draw_kind)`.
+#[test_only]
+public fun power_spec_changed_fields(changed: &PowerSpecChanged): (ID, u64, u64, DrawKind) {
+    (changed.entity_id, changed.module_id, changed.power_req, changed.draw_kind)
 }
 
 /// `(entity_id, module_id, online)`.

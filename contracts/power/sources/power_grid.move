@@ -154,7 +154,8 @@ public struct ModuleState has copy, drop, store {
     active_draw_at_last_settled: u64,
 }
 
-/// The power spec a module declares at install. Stored inside `ModuleState`.
+/// The power spec a module declares at install. Stored inside `ModuleState`;
+/// the admin can change its draw later with `grid_load::admin_set_power_spec`.
 public struct ModulePowerSpec has copy, drop, store {
     /// MW the module needs to operate, at `SCALE`.
     power_req: u64,
@@ -279,6 +280,10 @@ public struct Siphon() has drop;
 /// Marker for the service loading fuel into a bay with
 /// `grid_fuel::admin_deposit_fuel`, without the owner. The frame then requires the admin.
 public struct AdminDepositFuel() has drop;
+
+/// Marker for the service changing a connected module's draw with
+/// `grid_load::admin_set_power_spec`. The frame then requires the admin.
+public struct AdminSetPowerSpec() has drop;
 
 /// The owner's overload pre-filter. Put after a grid operation in an action
 /// (`set_desired_state`, `set_generator`, ...), it aborts the whole transaction
@@ -441,6 +446,11 @@ public fun siphon_requirement(): Requirement {
 /// Requirement satisfied by `grid_fuel::admin_deposit_fuel`; one per call.
 public fun admin_deposit_fuel_requirement(): Requirement {
     requirement::from_config(option::some(component_id()), AdminDepositFuel())
+}
+
+/// Requirement satisfied by `grid_load::admin_set_power_spec`; one per call.
+public fun admin_set_power_spec_requirement(): Requirement {
+    requirement::from_config(option::some(component_id()), AdminSetPowerSpec())
 }
 
 public fun manage_stash_requirement(): Requirement {
@@ -1295,6 +1305,10 @@ public(package) fun admin_deposit_fuel_permit(): Permit<AdminDepositFuel> {
     internal::permit<AdminDepositFuel>()
 }
 
+public(package) fun admin_set_power_spec_permit(): Permit<AdminSetPowerSpec> {
+    internal::permit<AdminSetPowerSpec>()
+}
+
 public(package) fun stash_fuel(grid: &mut PowerGrid, fuel_bay_id: u64, fuel: Fuel) {
     grid.stashed.insert(fuel_bay_id, fuel);
 }
@@ -1392,6 +1406,17 @@ public(package) fun disconnect_module(grid: &mut PowerGrid, module_id: u64) {
 
 public(package) fun set_module_priority(grid: &mut PowerGrid, module_id: u64, priority: u64) {
     grid.modules[&module_id].module_spec.priority = priority;
+}
+
+public(package) fun set_module_power(
+    grid: &mut PowerGrid,
+    module_id: u64,
+    power_req: u64,
+    draw_kind: DrawKind,
+) {
+    let module_spec = &mut grid.modules[&module_id].module_spec;
+    module_spec.power_req = power_req;
+    module_spec.draw_kind = draw_kind;
 }
 
 public(package) fun set_module_desired_online(grid: &mut PowerGrid, module_id: u64, online: bool) {
