@@ -237,8 +237,8 @@ public fun admin_set_power_spec(
 
 /// Abort unless the module in the next `OnlineRequirement` holds a grant of the
 /// required draw kind and size. A module that needs no power passes while it
-/// is desired online and the grid is on. Settles first, so a grid that ran out
-/// of fuel since the last touch fails here.
+/// is desired online and the grid is on, fuel or not. Settles first, so a grid
+/// that ran out of fuel since the last touch fails here.
 public fun assert_online(entity: &mut Entity, req: &mut Request, clock: &Clock) {
     let entity_id = entity.id();
     let (requirement, frame, grid) = power_grid::take_grid(
@@ -248,7 +248,6 @@ public fun assert_online(entity: &mut Entity, req: &mut Request, clock: &Clock) 
     );
     grid.settle(clock);
     grid.regrant(entity_id);
-    assert!(grid.online_fuel().quantity() > 0, EOutOfFuel);
     enforce_online(&requirement, grid);
     frame.destroy_empty_frame();
 }
@@ -267,6 +266,7 @@ fun enforce_online(requirement: &Requirement, grid: &PowerGrid) {
     if (state.power_req() == 0) {
         assert!(state.desired_online() && grid.on_at_last_settled(), EModuleOff);
     } else {
+        assert!(grid.online_fuel().quantity() > 0, EOutOfFuel);
         assert!(granted > 0, ENoGrant);
     };
     assert!(state.draw_kind() == draw_kind, EDrawKindMismatch);

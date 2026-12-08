@@ -39,6 +39,8 @@ const RAISED: u64 = 12_000_000_000;
 const LOWERED: u64 = 4_000_000_000;
 /// 20 MW at `SCALE`, above `OUTPUT`.
 const TOO_BIG: u64 = 20_000_000_000;
+/// Long enough to burn all the test fuel.
+const DEPLETING_MS: u64 = 10_000_000_000_000;
 
 /// Grid on, one online Generator of `OUTPUT`, the set-power-spec admin actions enabled.
 fun powered(scenario: &mut ts::Scenario, clock: &Clock): ID {
@@ -441,4 +443,76 @@ fun module_with_no_draw_switched_off_fails_online_check() {
     );
 
     abort
+}
+
+/// A module with no draw reads `GridOff` and leaves the online list once the
+/// grid is switched off.
+#[test]
+fun module_with_no_draw_reads_grid_off() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(0), true, &clock);
+
+    power(&mut scenario, entity_id, false, &clock);
+
+    ts::next_tx(&mut scenario, owner());
+    let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+    assert!(power_grid::module_status(&entity, MOD_A, &clock) == power_grid::grid_off_status());
+    let (_, _, online) = power_grid::projected_status(&entity, &clock);
+    assert!(online.is_empty());
+    ts::return_shared(entity);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// With the grid off, a module with no draw fails the online check.
+#[test, expected_failure(abort_code = grid_load::EModuleOff)]
+fun module_with_no_draw_on_grid_off_fails_online_check() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(0), true, &clock);
+    power(&mut scenario, entity_id, false, &clock);
+
+    temp_action!(
+        &mut scenario,
+        entity_id,
+        power_grid::online_requirement(MOD_A, 0, power_grid::firm()),
+        |entity, req| grid_load::assert_online(entity, req, &clock),
+    );
+
+    abort
+}
+
+/// Out of fuel with no Firm load, the grid stays on, so a module with no draw
+/// still reads Online and passes the online check.
+#[test]
+fun module_with_no_draw_stays_online_without_fuel() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(0), true, &clock);
+
+    clock.set_for_testing(DEPLETING_MS);
+
+    ts::next_tx(&mut scenario, owner());
+    let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+    assert!(power_grid::module_status(&entity, MOD_A, &clock) == power_grid::online_status());
+    let (_, _, online) = power_grid::projected_status(&entity, &clock);
+    assert!(online == vector[MOD_A]);
+    ts::return_shared(entity);
+    temp_action!(
+        &mut scenario,
+        entity_id,
+        power_grid::online_requirement(MOD_A, 0, power_grid::firm()),
+        |entity, req| grid_load::assert_online(entity, req, &clock),
+    );
+
+    clock.destroy_for_testing();
+    scenario.end();
 }

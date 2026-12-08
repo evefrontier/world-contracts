@@ -187,7 +187,8 @@ public struct PoolRate has copy, drop {
 /// every online Generator's pool), `BaysOffline` (that pool is empty only
 /// because the bays holding its type are offline), `GridOff` (Power Off or a
 /// trip), `NoPower` (an Elastic module the leftover can't carry), else `Online`.
-/// A module with no `power_req` needs no grant, so it never reads `NoPower`.
+/// A module with no `power_req` needs no grant or fuel: it reads `Online` while
+/// desired online and the grid is on.
 public enum PowerStatus has copy, drop, store {
     Online,
     Off,
@@ -633,13 +634,13 @@ public fun pool_fuel(grid: &PowerGrid, fuel_type: u64): Fuel {
 /// pool's run-out since the last settle.
 public fun projected_status(entity: &Entity, clock: &Clock): (u64, u64, vector<u64>) {
     let grid = power_grid(entity);
-    let (_, _, capacity, draws) = grid.project(clock.timestamp_ms());
+    let (_, on, capacity, draws) = grid.project(clock.timestamp_ms());
     let mut used = 0;
     let mut online = vector[];
     grid.modules.length().do!(|i| {
         let (module_id, state) = grid.modules.get_entry_by_idx(i);
         used = used + draws[i];
-        if (state.desired_online && is_powered(state, draws[i])) online.push_back(*module_id);
+        if (on && state.desired_online && is_powered(state, draws[i])) online.push_back(*module_id);
     });
     (capacity, used, online)
 }
@@ -1535,6 +1536,9 @@ fun status_of(
     fuel_short: Option<PowerStatus>,
 ): PowerStatus {
     if (!state.desired_online) return PowerStatus::Off;
+    if (state.module_spec.power_req == 0) {
+        return if (on) PowerStatus::Online else PowerStatus::GridOff
+    };
     if (fuel_short.is_some()) return fuel_short.destroy_some();
     if (!on) return PowerStatus::GridOff;
     if (!is_powered(state, draw)) return PowerStatus::NoPower;
