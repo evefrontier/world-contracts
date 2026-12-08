@@ -225,8 +225,9 @@ public fun uninstall(
     req
 }
 
-/// Move fuel bay `fuel_bay_id` from `from` to `to` with its exact fuel. It
-/// arrives offline. Admin-gated: returns `from`'s request, then `to`'s.
+/// Move fuel bay `fuel_bay_id` from `from` to `to` with its exact fuel, keeping
+/// its online state, like `grid_generator::migrate`. Admin-gated: returns
+/// `from`'s request, then `to`'s.
 public fun migrate(
     from: &mut Entity,
     to: &mut Entity,
@@ -246,7 +247,7 @@ public fun migrate(
         state.capacity(),
         state.containment_rating(),
         option::some(fuel),
-        false,
+        state.bay_online(),
         clock,
         ctx,
     );

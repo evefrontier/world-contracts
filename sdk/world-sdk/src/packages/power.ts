@@ -329,7 +329,7 @@ export function migrateGenerator(
   )
 }
 
-/** Move a fuel bay to `to` with its exact fuel. It arrives offline. Admin-gated. */
+/** Move a fuel bay to `to` with its exact fuel, keeping its online state. Admin-gated. */
 export function migrateFuelBay(
   tx: Transaction,
   config: WorldConfig,

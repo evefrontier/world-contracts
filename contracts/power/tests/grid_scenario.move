@@ -1220,11 +1220,21 @@ public fun catch_up(scenario: &mut ts::Scenario, entity_id: ID, module_id: u64, 
 
 /// Share an entity under `game_id` with an empty, off grid and no owner.
 public fun setup_empty_grid(scenario: &mut ts::Scenario, game_id: u64, clock: &Clock): ID {
+    setup_empty_grid_in_state(scenario, game_id, false, clock)
+}
+
+/// Share an entity under `game_id` with an empty grid, `on` or off, and no owner.
+public fun setup_empty_grid_in_state(
+    scenario: &mut ts::Scenario,
+    game_id: u64,
+    on: bool,
+    clock: &Clock,
+): ID {
     ts::next_tx(scenario, ADMIN);
     let mut registry = take_registry(scenario);
     let acl = take_acl(scenario);
     let mut entity = claim(&mut registry, &acl, game_id, scenario.ctx());
-    let mut req = power_grid::install(&mut entity, false, clock, scenario.ctx());
+    let mut req = power_grid::install(&mut entity, on, clock, scenario.ctx());
     admin_service::verify_admin(&mut req, &acl, scenario.ctx());
     entity.complete_request(req);
     let entity_id = entity.id();

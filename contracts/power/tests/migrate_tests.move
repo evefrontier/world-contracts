@@ -24,8 +24,10 @@ use power::{
         owner,
         power_up,
         set_desired,
+        set_fuel_bay,
         settled_fuel,
         setup_empty_grid,
+        setup_empty_grid_in_state,
         setup_empty_grid_in_tenant,
         setup_entity,
         starting_fuel,
@@ -206,8 +208,8 @@ fun migrate_generator_across_tenants_aborts() {
 
 // === fuel ===
 
-/// The bay moves with exactly its own fuel and arrives offline. The bay left
-/// behind keeps all of its own.
+/// The bay moves with exactly its own fuel. The bay left behind keeps all of
+/// its own.
 #[test]
 fun migrate_fuel_moves_the_bays_exact_fuel() {
     let mut scenario = ts::begin(admin());
@@ -240,7 +242,8 @@ fun migrate_fuel_moves_the_bays_exact_fuel() {
         power_grid::fuel_bay_state(e, fuel_bay_id()).containment_rating()
     });
     assert!(rating == containment_rating());
-    assert!(settled_fuel(&mut scenario, to) == 0);
+    // The bay arrives online, as it was on `from`, so its fuel joins `to`'s pool.
+    assert!(settled_fuel(&mut scenario, to) == starting_fuel());
     let (_, from_bays) = grid_of(&mut scenario, from);
     assert!(from_bays == 1);
     assert!(bay_fuel(&mut scenario, from, SECOND_FUEL_ID).quantity() == 0);
@@ -268,6 +271,66 @@ fun migrate_fuel_settles_burn_first() {
 
     assert!(bay_fuel(&mut scenario, to, fuel_bay_id()).quantity() == left);
     assert!(stored_draw(&mut scenario, from, MOD_A) == 0);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// The way a creation split moves power: the new grid is on, and the bay, the
+/// Generator and the module follow it with their state. The bay stays online,
+/// so the new grid has capacity when the module's regrant runs.
+#[test]
+fun migrate_fuel_keeps_the_bay_online() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    core::test_helpers::setup(&mut scenario);
+    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    power_up(&mut scenario, from, 1, &clock);
+    install_module(&mut scenario, from, MOD_A, firm_power(DRAW), &clock);
+    set_desired(&mut scenario, from, MOD_A, true, &clock);
+    let to = setup_empty_grid_in_state(&mut scenario, 2, true, &clock);
+
+    migrate_fuel(&mut scenario, admin(), from, to, fuel_bay_id(), &clock);
+
+    // The bay arrives online on `to`, and says so.
+    let toggled = event::events_by_type<grid_fuel::FuelBayToggled>();
+    assert!(toggled.length() == 1);
+    let (toggled_entity, toggled_bay, toggled_online) = toggled[0].fuel_bay_toggled_fields();
+    assert!(toggled_entity == to && toggled_bay == fuel_bay_id() && toggled_online);
+    let bay = with_entity!(&mut scenario, to, |e| power_grid::fuel_bay_state(e, fuel_bay_id()));
+    assert!(bay.bay_online());
+    assert!(bay_fuel(&mut scenario, to, fuel_bay_id()).quantity() == starting_fuel());
+
+    migrate_generator(&mut scenario, admin(), from, to, generator_id(0), &clock);
+    migrate_module(&mut scenario, admin(), from, to, MOD_A, true, &clock);
+
+    assert!(with_entity!(&mut scenario, to, |e| power_grid::projected_on(e, &clock)));
+    let capacity = with_entity!(&mut scenario, to, |e| {
+        power_grid::projected_capacity_mw(e, &clock)
+    });
+    assert!(capacity == OUTPUT);
+    assert!(stored_draw(&mut scenario, to, MOD_A) == DRAW);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// An offline bay stays offline on `to`, with its fuel and with no toggle.
+#[test]
+fun migrate_fuel_keeps_the_bay_offline() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    core::test_helpers::setup(&mut scenario);
+    let from = setup_entity(&mut scenario, vector[], vector[], &clock);
+    set_fuel_bay(&mut scenario, from, fuel_bay_id(), false, &clock);
+    let to = setup_empty_grid_in_state(&mut scenario, 2, true, &clock);
+
+    migrate_fuel(&mut scenario, admin(), from, to, fuel_bay_id(), &clock);
+
+    assert!(event::events_by_type<grid_fuel::FuelBayToggled>().is_empty());
+    let bay = with_entity!(&mut scenario, to, |e| power_grid::fuel_bay_state(e, fuel_bay_id()));
+    assert!(!bay.bay_online());
+    assert!(bay_fuel(&mut scenario, to, fuel_bay_id()).quantity() == starting_fuel());
 
     clock.destroy_for_testing();
     scenario.end();
