@@ -1409,21 +1409,15 @@ public(package) fun set_module_priority(grid: &mut PowerGrid, module_id: u64, pr
     grid.modules[&module_id].module_spec.priority = priority;
 }
 
-/// Change a module's draw. Aborts with `EWouldOverload` if that raises the
-/// desired Firm load above capacity. A change that doesn't raise it always
-/// applies, so an overloaded grid can be brought back within capacity.
 public(package) fun set_module_power(
     grid: &mut PowerGrid,
     module_id: u64,
     power_req: u64,
     draw_kind: DrawKind,
 ) {
-    let before = grid.desired_firm_mw();
     let module_spec = &mut grid.modules[&module_id].module_spec;
     module_spec.power_req = power_req;
     module_spec.draw_kind = draw_kind;
-    let after = grid.desired_firm_mw();
-    assert!(after <= before || after <= grid.capacity_mw(), EWouldOverload);
 }
 
 public(package) fun set_module_desired_online(grid: &mut PowerGrid, module_id: u64, online: bool) {

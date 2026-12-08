@@ -7,6 +7,7 @@ use power::{
     grid_scenario::{
         admin,
         admin_set_power_spec,
+        admin_set_power_spec_fitted,
         draw,
         elastic_power,
         enable_set_power_spec,
@@ -210,9 +211,9 @@ fun offline_module_draws_new_spec_when_online() {
     scenario.end();
 }
 
-/// A Firm draw above capacity is refused, so the grid doesn't trip.
-#[test, expected_failure(abort_code = power_grid::EWouldOverload)]
-fun firm_draw_above_capacity_aborts() {
+/// Without the pre-filter, a Firm draw above capacity trips the grid.
+#[test]
+fun firm_draw_above_capacity_trips_grid() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
@@ -229,67 +230,33 @@ fun firm_draw_above_capacity_aborts() {
         &clock,
     );
 
-    abort
-}
-
-/// Switching an Elastic module to a Firm draw above capacity is refused too.
-#[test, expected_failure(abort_code = power_grid::EWouldOverload)]
-fun switch_to_firm_above_capacity_aborts() {
-    let mut scenario = ts::begin(admin());
-    setup(&mut scenario);
-    let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = powered(&mut scenario, &clock);
-    install_module_in_state(&mut scenario, entity_id, MOD_A, elastic_power(TOO_BIG), true, &clock);
-
-    admin_set_power_spec(
-        &mut scenario,
-        admin(),
-        entity_id,
-        MOD_A,
-        TOO_BIG,
-        power_grid::firm(),
-        &clock,
-    );
-
-    abort
-}
-
-/// An offline module's draw doesn't count, so any draw is accepted.
-#[test]
-fun firm_draw_above_capacity_on_offline_module_applies() {
-    let mut scenario = ts::begin(admin());
-    setup(&mut scenario);
-    let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = powered(&mut scenario, &clock);
-    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
-
-    admin_set_power_spec(
-        &mut scenario,
-        admin(),
-        entity_id,
-        MOD_A,
-        TOO_BIG,
-        power_grid::firm(),
-        &clock,
-    );
-
-    let (stored_req, _, _, _) = stored_spec(&mut scenario, entity_id, MOD_A);
-    assert!(stored_req == TOO_BIG);
-    assert!(grid_on(&mut scenario, entity_id));
+    assert!(!grid_on(&mut scenario, entity_id));
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == 0);
 
     clock.destroy_for_testing();
     scenario.end();
 }
 
-/// On an overloaded grid, a lowering applies even while the load is still above
-/// capacity, and the grid can come back once the load fits.
+/// After a trip, switching on trips again until the draw comes back down; then
+/// the owner switches the grid on.
 #[test]
-fun lowering_on_overloaded_grid_applies() {
+fun trip_recovers_after_draw_lowered() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = powered(&mut scenario, &clock);
-    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(TOO_BIG), true, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(DRAW), true, &clock);
+    admin_set_power_spec(
+        &mut scenario,
+        admin(),
+        entity_id,
+        MOD_A,
+        TOO_BIG,
+        power_grid::firm(),
+        &clock,
+    );
+
+    power(&mut scenario, entity_id, true, &clock);
     assert!(!grid_on(&mut scenario, entity_id));
 
     admin_set_power_spec(
@@ -297,26 +264,59 @@ fun lowering_on_overloaded_grid_applies() {
         admin(),
         entity_id,
         MOD_A,
-        TOO_BIG - 1,
+        DRAW,
         power_grid::firm(),
         &clock,
     );
-    admin_set_power_spec(
+    power(&mut scenario, entity_id, true, &clock);
+    assert!(grid_on(&mut scenario, entity_id));
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == DRAW);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test]
+fun fitted_firm_draw_within_capacity_applies() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(DRAW), true, &clock);
+
+    admin_set_power_spec_fitted(
         &mut scenario,
-        admin(),
         entity_id,
         MOD_A,
         RAISED,
         power_grid::firm(),
         &clock,
     );
-    power(&mut scenario, entity_id, true, &clock);
 
-    assert!(grid_on(&mut scenario, entity_id));
     assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == RAISED);
 
     clock.destroy_for_testing();
     scenario.end();
+}
+
+#[test, expected_failure(abort_code = power_grid::EWouldOverload)]
+fun fitted_firm_draw_above_capacity_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(DRAW), true, &clock);
+
+    admin_set_power_spec_fitted(
+        &mut scenario,
+        entity_id,
+        MOD_A,
+        TOO_BIG,
+        power_grid::firm(),
+        &clock,
+    );
+
+    abort
 }
 
 #[test, expected_failure(abort_code = core::admin_service::EUnauthorizedAdmin)]

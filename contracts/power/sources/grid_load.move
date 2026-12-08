@@ -26,13 +26,13 @@ const EDrawBelowMin: vector<u8> = b"Module's granted draw is below the requireme
 const EDrawKindMismatch: vector<u8> = b"Module's draw kind does not match the requirement";
 #[error(code = 6)]
 const ENoGrant: vector<u8> = b"Module has no power granted";
-#[error(code = 9)]
-const EModuleOff: vector<u8> = b"Module needs no power but is not online";
 #[error(code = 7)]
 const EModuleStillInstalled: vector<u8> =
     b"Module component must be uninstalled before disconnecting";
 #[error(code = 8)]
 const EWrongTenant: vector<u8> = b"Modules can only move between entities of the same tenant";
+#[error(code = 9)]
+const EModuleOff: vector<u8> = b"Module needs no power but is not online";
 
 // === Structs ===
 
@@ -208,11 +208,10 @@ public fun set_desired_state(
 }
 
 /// Change a connected module's `power_req` and `draw_kind`, keeping its
-/// priority, line loss and desired state. Works while the module is online, and
-/// the grid regrants. Aborts with `EWouldOverload` if the change raises the
-/// desired Firm load above capacity, so it never trips the grid. The request
-/// needs an `admin_set_power_spec_requirement`, and the frame then requires the
-/// admin.
+/// priority, line loss and desired state. Works while the module is online. The
+/// grid regrants: like `set_desired_state`, a Firm draw above capacity trips it
+/// unless the action also holds a `fits_requirement`. The request needs an
+/// `admin_set_power_spec_requirement`, and the frame then requires the admin.
 public fun admin_set_power_spec(
     entity: &mut Entity,
     req: &mut Request,
