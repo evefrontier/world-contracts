@@ -1,3 +1,31 @@
 {
-  "mvr": {}
+  "mvr": {
+    "core": {
+      "appCap": "0xe7fc04f815431047622745c64dbee1bd1c357d846c044b7f55dfcd0c82d022b6"
+    },
+    "character": {
+      "appCap": "0x083ca31c61689d6de4b111deef785bc2e48f5ad86f7993a3f1fcfab35bc5d92e"
+    },
+    "metadata": {
+      "appCap": "0x1237e7cef0e1f83ca53c8f2f352e740b809ba44fe1d3cbbedde423098a2aa0d2"
+    },
+    "creation": {
+      "appCap": "0xfd4ceb6655bb3468e6f3d3ab6ca4a44c10e87eac84d81370078b867a2ad796cf"
+    },
+    "variant": {
+      "appCap": "0x3967437ce3cd15da7a752b6c8965cfefa9f37e9e24a10ab38691f74323e65078"
+    },
+    "power": {
+      "appCap": "0xdffc582d6205eb6bb8101ac297552cb93aa7623452e4b256baa6d19698720e74"
+    },
+    "inventory": {
+      "appCap": "0xac27f0260f24ba4fa7bdbce37051bca9a3c12c18ac6fab39a76e948e4ec34c6b"
+    },
+    "generic_module": {
+      "appCap": "0xd5b0f102f6f0ed325ac136bc155b88e096502c80fa621840320ded9e053ef3d6"
+    },
+    "killmail": {
+      "appCap": "0x06cbe709a22336d569c19dfbbb9d162fe89d4db2580663d6bb4249c7a7ebde6e"
+    }
+  }
 }
