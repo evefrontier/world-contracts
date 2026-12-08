@@ -9,4 +9,4 @@ dev = "4c78adac"
 test = "4c78adac"
 uat = "4c78adac"
 ptu = "4c78adac"
-# live = "35834a8a"  # mainnet — deferred (R2)
+live = "4c78adac"  # testnet until mainnet launch; then "35834a8a"
