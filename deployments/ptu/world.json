@@ -26,6 +26,9 @@
     },
     "killmail": {
       "appCap": "0x06cbe709a22336d569c19dfbbb9d162fe89d4db2580663d6bb4249c7a7ebde6e"
+    },
+    "currency": {
+      "appCap": "0x9f862b94698939e40849a9383c52b1daf39d503895988177efbd0d6443b9d4c9"
     }
   }
 }
