@@ -91,10 +91,9 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 so the first v1 deploy to `test`, `uat`, `ptu` or `live` must use `mode: deploy`, `version: 1`.
 
 `deploy` checks that `deployments/<env>/world.json` has an MVR `appCap` for every world package.
-Every env has them all today. For a new package or env, register the missing ones (once, by hand,
+Every env has them all today. For a new package or env, register the missing ones (in local
 with the `@evefrontier` mainnet key active) and merge the updated `world.json` into `main`. Each
-AppCap goes to the app key; the scripts refuse any other recipient (`MVR_APPCAP_HOLDER` in
-[`scripts/mvr-lib.sh`](../scripts/mvr-lib.sh)) and ask before registering:
+AppCap goes to the app key's address; the scripts show the recipient and ask before registering:
 
 ```bash
 ./scripts/mvr.sh bootstrap-missing <env> <app-key-address>
