@@ -1,11 +1,18 @@
-/// Module connect, disconnect, priority and desired state. A module connects to
-/// the grid inside its own install and disconnects inside its own uninstall.
-/// The owner sets a module's desired state, and `power_grid` derives the
-/// grant. Only the module's own package can call `connect` or `disconnect`,
-/// since both take its `Permit<Module>`.
+/// Module connect, disconnect, priority, desired state and power spec. A module
+/// connects to the grid inside its own install and disconnects inside its own
+/// uninstall. The owner sets a module's desired state, the admin can change its
+/// draw, and `power_grid` derives the grant. Only the module's own package can
+/// call `connect` or `disconnect`, since both take its `Permit<Module>`.
 module power::grid_load;
 
-use core::{access, entity::Entity, request::Request, requirement::Requirement};
+use core::{
+    access,
+    admin_service,
+    entity::Entity,
+    entity_key::EntityKey,
+    request::Request,
+    requirement::Requirement
+};
 use power::power_grid::{Self, DrawKind, ModulePowerSpec, PowerGrid};
 use std::internal::Permit;
 use sui::{bcs, clock::Clock, event};
@@ -31,6 +38,8 @@ const EModuleStillInstalled: vector<u8> =
     b"Module component must be uninstalled before disconnecting";
 #[error(code = 8)]
 const EWrongTenant: vector<u8> = b"Modules can only move between entities of the same tenant";
+#[error(code = 9)]
+const EModuleOff: vector<u8> = b"Module needs no power but is not online";
 
 // === Structs ===
 
@@ -56,6 +65,16 @@ public struct PriorityChanged has copy, drop {
     module_id: u64,
     /// Priority group the module moved into.
     priority: u64,
+}
+
+/// The admin changed a module's draw.
+public struct PowerSpecChanged has copy, drop {
+    entity_id: ID,
+    /// The entity's game id, so the game server can match it without a lookup.
+    entity_key: EntityKey,
+    module_id: u64,
+    power_req: u64,
+    draw_kind: DrawKind,
 }
 
 /// The owner set a module's desired state.
@@ -197,9 +216,39 @@ public fun set_desired_state(
     req.enqueue(frame);
 }
 
+/// Change a connected module's `power_req` and `draw_kind`, keeping its
+/// priority, line loss and desired state. Works while the module is online. The
+/// grid regrants: like `set_desired_state`, a Firm draw above capacity trips it
+/// unless the action also holds a `fits_requirement`. The request needs an
+/// `admin_set_power_spec_requirement`, and the frame then requires the admin.
+public fun admin_set_power_spec(
+    entity: &mut Entity,
+    req: &mut Request,
+    module_id: u64,
+    power_req: u64,
+    draw_kind: DrawKind,
+    clock: &Clock,
+) {
+    let entity_id = entity.id();
+    let entity_key = entity.key();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_power_spec_permit(),
+    );
+    grid.assert_module_connected(module_id);
+    grid.settle(clock);
+    grid.set_module_power(module_id, power_req, draw_kind);
+    grid.regrant(entity_id);
+    event::emit(PowerSpecChanged { entity_id, entity_key, module_id, power_req, draw_kind });
+    frame.require(admin_service::admin_requirement());
+    req.enqueue(frame);
+}
+
 /// Abort unless the module in the next `OnlineRequirement` holds a grant of the
-/// required draw kind and size. Settles first, so a grid that
-/// ran out of fuel since the last touch fails here.
+/// required draw kind and size. A module that needs no power passes while it
+/// is desired online and the grid is on, fuel or not. Settles first, so a grid
+/// that ran out of fuel since the last touch fails here.
 public fun assert_online(entity: &mut Entity, req: &mut Request, clock: &Clock) {
     let entity_id = entity.id();
     let (requirement, frame, grid) = power_grid::take_grid(
@@ -209,7 +258,6 @@ public fun assert_online(entity: &mut Entity, req: &mut Request, clock: &Clock) 
     );
     grid.settle(clock);
     grid.regrant(entity_id);
-    assert!(grid.online_fuel().quantity() > 0, EOutOfFuel);
     enforce_online(&requirement, grid);
     frame.destroy_empty_frame();
 }
@@ -225,7 +273,12 @@ fun enforce_online(requirement: &Requirement, grid: &PowerGrid) {
     grid.assert_module_connected(module_id);
     let state = grid.module_state(module_id);
     let granted = state.active_draw_at_last_settled();
-    assert!(granted > 0, ENoGrant);
+    if (state.power_req() == 0) {
+        assert!(state.desired_online() && grid.on_at_last_settled(), EModuleOff);
+    } else {
+        assert!(grid.online_fuel().quantity() > 0, EOutOfFuel);
+        assert!(granted > 0, ENoGrant);
+    };
     assert!(state.draw_kind() == draw_kind, EDrawKindMismatch);
     assert!(granted >= draw, EDrawBelowMin);
 }
@@ -248,6 +301,14 @@ public fun module_disconnected_fields(disconnected: &ModuleDisconnected): (ID, u
 #[test_only]
 public fun priority_changed_fields(changed: &PriorityChanged): (ID, u64, u64) {
     (changed.entity_id, changed.module_id, changed.priority)
+}
+
+/// `(entity_id, entity_key, module_id, power_req, draw_kind)`.
+#[test_only]
+public fun power_spec_changed_fields(
+    changed: &PowerSpecChanged,
+): (ID, EntityKey, u64, u64, DrawKind) {
+    (changed.entity_id, changed.entity_key, changed.module_id, changed.power_req, changed.draw_kind)
 }
 
 /// `(entity_id, module_id, online)`.

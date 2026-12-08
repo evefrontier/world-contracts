@@ -17,7 +17,7 @@ use power::{
     grid_fuel::{Self, FuelLoad},
     grid_generator,
     grid_load,
-    power_grid::{Self, Fuel, ModulePowerSpec}
+    power_grid::{Self, DrawKind, Fuel, ModulePowerSpec}
 };
 use std::string;
 use sui::{clock::Clock, test_scenario as ts};
@@ -62,6 +62,9 @@ const WITHDRAW_FUEL: vector<u8> = b"withdraw_fuel";
 const SIPHON: vector<u8> = b"siphon";
 const ADMIN_DEPOSIT_FUEL: vector<u8> = b"admin_deposit_fuel";
 const FITTED: vector<u8> = b"operate_fitted";
+const SET_POWER_SPEC: vector<u8> = b"admin_set_power_spec";
+const SET_POWER_SPEC_FITTED: vector<u8> = b"admin_set_power_spec_fitted";
+const SET_GENERATOR_OUTPUT: vector<u8> = b"admin_set_generator_output";
 
 /// A stand-in consuming module (Inventory, Thruster, ...).
 public struct Consumer has store {}
@@ -1366,4 +1369,113 @@ macro fun migrate_with(
     ts::return_shared(acl);
     ts::return_shared(to);
     ts::return_shared(from);
+}
+
+/// ADMIN exposes the `admin_set_power_spec` admin action on `entity_id`, and a
+/// variant of it followed by the overload pre-filter.
+public fun enable_set_power_spec(scenario: &mut ts::Scenario, entity_id: ID) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    enable_admin(
+        &mut entity,
+        &acl,
+        SET_POWER_SPEC,
+        power_grid::admin_set_power_spec_requirement(),
+        scenario.ctx(),
+    );
+    let mut req = entity.enable_admin_action(
+        string::utf8(SET_POWER_SPEC_FITTED),
+        action::new(vector[
+            power_grid::admin_set_power_spec_requirement(),
+            power_grid::fits_requirement(),
+        ]),
+        scenario.ctx(),
+    );
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `sender` sets `module_id`'s power spec through the admin action.
+public fun admin_set_power_spec(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    module_id: u64,
+    power_req: u64,
+    draw_kind: DrawKind,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = entity.interact(string::utf8(SET_POWER_SPEC), scenario.ctx());
+    grid_load::admin_set_power_spec(&mut entity, &mut req, module_id, power_req, draw_kind, clock);
+    close_admin(&mut entity, req, &acl, scenario.ctx());
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// ADMIN sets `module_id`'s power spec through the action with the overload pre-filter.
+public fun admin_set_power_spec_fitted(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    module_id: u64,
+    power_req: u64,
+    draw_kind: DrawKind,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = entity.interact(string::utf8(SET_POWER_SPEC_FITTED), scenario.ctx());
+    grid_load::admin_set_power_spec(&mut entity, &mut req, module_id, power_req, draw_kind, clock);
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    power_grid::assert_fits(&mut entity, &mut req);
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// ADMIN exposes the `admin_set_generator_output` admin action on `entity_id`.
+public fun enable_set_generator_output(scenario: &mut ts::Scenario, entity_id: ID) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    enable_admin(
+        &mut entity,
+        &acl,
+        SET_GENERATOR_OUTPUT,
+        power_grid::admin_set_generator_output_requirement(),
+        scenario.ctx(),
+    );
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `sender` sets Generator `index`'s rated output through the admin action.
+public fun admin_set_generator_output(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    index: u64,
+    max_output_mw: u64,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = entity.interact(string::utf8(SET_GENERATOR_OUTPUT), scenario.ctx());
+    grid_generator::admin_set_generator_output(
+        &mut entity,
+        &mut req,
+        generator_id(index),
+        max_output_mw,
+        clock,
+    );
+    close_admin(&mut entity, req, &acl, scenario.ctx());
+    ts::return_shared(acl);
+    ts::return_shared(entity);
 }

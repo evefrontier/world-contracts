@@ -136,7 +136,8 @@ public struct GeneratorState has copy, drop, store {
     fuel_type: u64,
     /// Types the owner may switch to. Empty for a fixed-type Generator.
     selectable_fuel_types: vector<u64>,
-    /// Rated output, MW at `SCALE`.
+    /// Rated output, MW at `SCALE`. The admin can change it with
+    /// `grid_generator::admin_set_generator_output`.
     max_output_mw: u64,
     /// Most impulse it can use, at `SCALE`.
     impulse_limit: u64,
@@ -154,7 +155,8 @@ public struct ModuleState has copy, drop, store {
     active_draw_at_last_settled: u64,
 }
 
-/// The power spec a module declares at install. Stored inside `ModuleState`.
+/// The power spec a module declares at install. Stored inside `ModuleState`;
+/// the admin can change its draw later with `grid_load::admin_set_power_spec`.
 public struct ModulePowerSpec has copy, drop, store {
     /// MW the module needs to operate, at `SCALE`.
     power_req: u64,
@@ -186,6 +188,8 @@ public struct PoolRate has copy, drop {
 /// every online Generator's pool), `BaysOffline` (that pool is empty only
 /// because the bays holding its type are offline), `GridOff` (Power Off or a
 /// trip), `NoPower` (an Elastic module the leftover can't carry), else `Online`.
+/// A module with no `power_req` needs no grant or fuel: it reads `Online` while
+/// desired online and the grid is on.
 public enum PowerStatus has copy, drop, store {
     Online,
     Off,
@@ -279,6 +283,14 @@ public struct Siphon() has drop;
 /// Marker for the service loading fuel into a bay with
 /// `grid_fuel::admin_deposit_fuel`, without the owner. The frame then requires the admin.
 public struct AdminDepositFuel() has drop;
+
+/// Marker for the service changing a connected module's draw with
+/// `grid_load::admin_set_power_spec`. The frame then requires the admin.
+public struct AdminSetPowerSpec() has drop;
+
+/// Marker for the service changing a Generator's rated output with
+/// `grid_generator::admin_set_generator_output`. The frame then requires the admin.
+public struct AdminSetGeneratorOutput() has drop;
 
 /// The owner's overload pre-filter. Put after a grid operation in an action
 /// (`set_desired_state`, `set_generator`, ...), it aborts the whole transaction
@@ -441,6 +453,16 @@ public fun siphon_requirement(): Requirement {
 /// Requirement satisfied by `grid_fuel::admin_deposit_fuel`; one per call.
 public fun admin_deposit_fuel_requirement(): Requirement {
     requirement::from_config(option::some(component_id()), AdminDepositFuel())
+}
+
+/// Requirement satisfied by `grid_load::admin_set_power_spec`; one per call.
+public fun admin_set_power_spec_requirement(): Requirement {
+    requirement::from_config(option::some(component_id()), AdminSetPowerSpec())
+}
+
+/// Requirement satisfied by `grid_generator::admin_set_generator_output`; one per call.
+public fun admin_set_generator_output_requirement(): Requirement {
+    requirement::from_config(option::some(component_id()), AdminSetGeneratorOutput())
 }
 
 public fun manage_stash_requirement(): Requirement {
@@ -622,13 +644,13 @@ public fun pool_fuel(grid: &PowerGrid, fuel_type: u64): Fuel {
 /// pool's run-out since the last settle.
 public fun projected_status(entity: &Entity, clock: &Clock): (u64, u64, vector<u64>) {
     let grid = power_grid(entity);
-    let (_, _, capacity, draws) = grid.project(clock.timestamp_ms());
+    let (_, on, capacity, draws) = grid.project(clock.timestamp_ms());
     let mut used = 0;
     let mut online = vector[];
     grid.modules.length().do!(|i| {
         let (module_id, state) = grid.modules.get_entry_by_idx(i);
         used = used + draws[i];
-        if (state.desired_online && draws[i] > 0) online.push_back(*module_id);
+        if (on && state.desired_online && is_powered(state, draws[i])) online.push_back(*module_id);
     });
     (capacity, used, online)
 }
@@ -1295,6 +1317,14 @@ public(package) fun admin_deposit_fuel_permit(): Permit<AdminDepositFuel> {
     internal::permit<AdminDepositFuel>()
 }
 
+public(package) fun admin_set_power_spec_permit(): Permit<AdminSetPowerSpec> {
+    internal::permit<AdminSetPowerSpec>()
+}
+
+public(package) fun admin_set_generator_output_permit(): Permit<AdminSetGeneratorOutput> {
+    internal::permit<AdminSetGeneratorOutput>()
+}
+
 public(package) fun stash_fuel(grid: &mut PowerGrid, fuel_bay_id: u64, fuel: Fuel) {
     grid.stashed.insert(fuel_bay_id, fuel);
 }
@@ -1353,6 +1383,14 @@ public(package) fun set_generator_online(grid: &mut PowerGrid, generator_id: u64
     grid.generators.get_mut(&generator_id).online = online;
 }
 
+public(package) fun set_generator_max_output(
+    grid: &mut PowerGrid,
+    generator_id: u64,
+    max_output_mw: u64,
+) {
+    grid.generators.get_mut(&generator_id).max_output_mw = max_output_mw;
+}
+
 public(package) fun set_generator_fuel_type(
     grid: &mut PowerGrid,
     generator_id: u64,
@@ -1392,6 +1430,17 @@ public(package) fun disconnect_module(grid: &mut PowerGrid, module_id: u64) {
 
 public(package) fun set_module_priority(grid: &mut PowerGrid, module_id: u64, priority: u64) {
     grid.modules[&module_id].module_spec.priority = priority;
+}
+
+public(package) fun set_module_power(
+    grid: &mut PowerGrid,
+    module_id: u64,
+    power_req: u64,
+    draw_kind: DrawKind,
+) {
+    let module_spec = &mut grid.modules[&module_id].module_spec;
+    module_spec.power_req = power_req;
+    module_spec.draw_kind = draw_kind;
 }
 
 public(package) fun set_module_desired_online(grid: &mut PowerGrid, module_id: u64, online: bool) {
@@ -1509,10 +1558,18 @@ fun status_of(
     fuel_short: Option<PowerStatus>,
 ): PowerStatus {
     if (!state.desired_online) return PowerStatus::Off;
+    if (state.module_spec.power_req == 0) {
+        return if (on) PowerStatus::Online else PowerStatus::GridOff
+    };
     if (fuel_short.is_some()) return fuel_short.destroy_some();
     if (!on) return PowerStatus::GridOff;
-    if (draw == 0) return PowerStatus::NoPower;
+    if (!is_powered(state, draw)) return PowerStatus::NoPower;
     PowerStatus::Online
+}
+
+/// Whether `draw` covers the module: it is granted power, or needs none.
+fun is_powered(state: &ModuleState, draw: u64): bool {
+    draw > 0 || state.module_spec.power_req == 0
 }
 
 /// Why modules lack fuel, given `pools` from `pools_of` and `offline_held` from

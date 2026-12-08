@@ -1,8 +1,16 @@
-/// Generator install, uninstall, on/off and fuel type. Installing the component
-/// connects it to the grid. Borrows the grid and asks `power_grid` to write capacity.
+/// Generator install, uninstall, on/off, fuel type and rated output. Installing
+/// the component connects it to the grid. Borrows the grid and asks `power_grid`
+/// to write capacity.
 module power::grid_generator;
 
-use core::{access, entity::Entity, request::Request, requirement::Requirement};
+use core::{
+    access,
+    admin_service,
+    entity::Entity,
+    entity_key::EntityKey,
+    request::Request,
+    requirement::Requirement
+};
 use power::{generator, power_grid};
 use std::string::String;
 use sui::{bcs, clock::Clock, event};
@@ -62,6 +70,15 @@ public struct GeneratorToggled has copy, drop {
     entity_id: ID,
     generator_id: u64,
     online: bool,
+}
+
+/// The admin changed a Generator's rated output.
+public struct GeneratorOutputChanged has copy, drop {
+    entity_id: ID,
+    /// The entity's game id, so the game server can match it without a lookup.
+    entity_key: EntityKey,
+    generator_id: u64,
+    max_output_mw: u64,
 }
 
 /// The owner switched an offline Generator to burn `fuel_type`.
@@ -231,6 +248,35 @@ public fun set_generator_fuel_type(
     req.enqueue(frame);
 }
 
+/// Change a connected Generator's rated output, online or offline. Settles
+/// first, so burn up to now uses the old output, then regrants: like switching
+/// a Generator offline, a drop below the desired Firm load trips the grid unless
+/// the action also holds a `fits_requirement`. The request needs an
+/// `admin_set_generator_output_requirement`, and the frame then requires the admin.
+public fun admin_set_generator_output(
+    entity: &mut Entity,
+    req: &mut Request,
+    generator_id: u64,
+    max_output_mw: u64,
+    clock: &Clock,
+) {
+    assert!(max_output_mw > 0, EZeroOutput);
+    let entity_id = entity.id();
+    let entity_key = entity.key();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_generator_output_permit(),
+    );
+    assert!(power_grid::generators(grid).contains(&generator_id), EGeneratorNotConnected);
+    grid.settle(clock);
+    grid.set_generator_max_output(generator_id, max_output_mw);
+    grid.regrant(entity_id);
+    event::emit(GeneratorOutputChanged { entity_id, entity_key, generator_id, max_output_mw });
+    frame.require(admin_service::admin_requirement());
+    req.enqueue(frame);
+}
+
 /// Abort unless a Generator meets the next `GeneratorRequirement`.
 public fun assert_generator(entity: &mut Entity, req: &mut Request) {
     let (requirement, frame, grid) = power_grid::take_grid(
@@ -295,4 +341,12 @@ public fun generator_disconnected_fields(
 #[test_only]
 public fun generator_toggled_fields(generator_toggled: &GeneratorToggled): (ID, u64, bool) {
     (generator_toggled.entity_id, generator_toggled.generator_id, generator_toggled.online)
+}
+
+/// `(entity_id, entity_key, generator_id, max_output_mw)`.
+#[test_only]
+public fun generator_output_changed_fields(
+    changed: &GeneratorOutputChanged,
+): (ID, EntityKey, u64, u64) {
+    (changed.entity_id, changed.entity_key, changed.generator_id, changed.max_output_mw)
 }
