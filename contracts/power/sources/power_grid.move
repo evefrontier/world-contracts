@@ -136,7 +136,8 @@ public struct GeneratorState has copy, drop, store {
     fuel_type: u64,
     /// Types the owner may switch to. Empty for a fixed-type Generator.
     selectable_fuel_types: vector<u64>,
-    /// Rated output, MW at `SCALE`.
+    /// Rated output, MW at `SCALE`. The admin can change it with
+    /// `grid_generator::admin_set_generator_output`.
     max_output_mw: u64,
     /// Most impulse it can use, at `SCALE`.
     impulse_limit: u64,
@@ -286,6 +287,10 @@ public struct AdminDepositFuel() has drop;
 /// Marker for the service changing a connected module's draw with
 /// `grid_load::admin_set_power_spec`. The frame then requires the admin.
 public struct AdminSetPowerSpec() has drop;
+
+/// Marker for the service changing a Generator's rated output with
+/// `grid_generator::admin_set_generator_output`. The frame then requires the admin.
+public struct AdminSetGeneratorOutput() has drop;
 
 /// The owner's overload pre-filter. Put after a grid operation in an action
 /// (`set_desired_state`, `set_generator`, ...), it aborts the whole transaction
@@ -453,6 +458,11 @@ public fun admin_deposit_fuel_requirement(): Requirement {
 /// Requirement satisfied by `grid_load::admin_set_power_spec`; one per call.
 public fun admin_set_power_spec_requirement(): Requirement {
     requirement::from_config(option::some(component_id()), AdminSetPowerSpec())
+}
+
+/// Requirement satisfied by `grid_generator::admin_set_generator_output`; one per call.
+public fun admin_set_generator_output_requirement(): Requirement {
+    requirement::from_config(option::some(component_id()), AdminSetGeneratorOutput())
 }
 
 public fun manage_stash_requirement(): Requirement {
@@ -1311,6 +1321,10 @@ public(package) fun admin_set_power_spec_permit(): Permit<AdminSetPowerSpec> {
     internal::permit<AdminSetPowerSpec>()
 }
 
+public(package) fun admin_set_generator_output_permit(): Permit<AdminSetGeneratorOutput> {
+    internal::permit<AdminSetGeneratorOutput>()
+}
+
 public(package) fun stash_fuel(grid: &mut PowerGrid, fuel_bay_id: u64, fuel: Fuel) {
     grid.stashed.insert(fuel_bay_id, fuel);
 }
@@ -1367,6 +1381,14 @@ public(package) fun disconnect_generator(grid: &mut PowerGrid, generator_id: u64
 /// Set online state; `capacity_mw` follows from it.
 public(package) fun set_generator_online(grid: &mut PowerGrid, generator_id: u64, online: bool) {
     grid.generators.get_mut(&generator_id).online = online;
+}
+
+public(package) fun set_generator_max_output(
+    grid: &mut PowerGrid,
+    generator_id: u64,
+    max_output_mw: u64,
+) {
+    grid.generators.get_mut(&generator_id).max_output_mw = max_output_mw;
 }
 
 public(package) fun set_generator_fuel_type(
