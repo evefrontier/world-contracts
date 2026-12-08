@@ -92,12 +92,12 @@ so the first v1 deploy to `test`, `uat`, `ptu` or `live` must use `mode: deploy`
 
 `deploy` checks that `deployments/<env>/world.json` has an MVR `appCap` for every world package.
 Every env has them all today. For a new package or env, register the missing ones (in local
-with the `@evefrontier` mainnet key active) and merge the updated `world.json` into `main`. Each
-AppCap goes to the app key's address; the scripts show the recipient and ask before registering:
+with the `@evefrontier` mainnet key active) and merge the updated `world.json` into `main`. The
+scripts show the recipient and ask before registering:
 
 ```bash
-./scripts/mvr.sh bootstrap-missing <env> <app-key-address>
-./scripts/mvr.sh bootstrap-appcap <env> <pkg> <app-key-address>
+./scripts/mvr.sh bootstrap-missing <env> <recipient>
+./scripts/mvr.sh bootstrap-appcap <env> <pkg> <recipient>
 ```
 
 If the AppCap already exists, record it with `./scripts/mvr.sh set-appcap <env> <pkg> <appCapId>`.

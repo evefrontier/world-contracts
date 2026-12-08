@@ -77,8 +77,8 @@ jobs:
 
       - name: Deploy / upgrade on-chain (+ MVR)
         env:
-          # The deployer signs publish/upgrade and the testnet MVR steps; the app key
-          # holds every env's AppCaps and signs mainnet set_network.
+          # The deployer signs publish/upgrade and the testnet MVR steps; the env's
+          # AppCap key signs mainnet set_network.
           DEPLOYER_KEY: ${{ secrets.SUI_DEPLOYER_KEY }}
           APPCAP_KEY: ${{ secrets.SUI_APPCAP_KEY }}
           TARGET_ENV: ${{ inputs.env }}

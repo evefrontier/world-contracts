@@ -10,8 +10,7 @@
 #
 # bootstrap-* are one-time, manual steps per new (pkg, env) pair, run locally
 # with the @evefrontier SuiNS-owning mainnet key active, never in CI. Each mints
-# a permanent SuiNS subname and sends its AppCap to <recipient>: the app key's
-# address, which holds every env's AppCaps. Both ask first.
+# a permanent SuiNS subname and sends its AppCap to <recipient>. Both ask first.
 #
 # Object ids are read from / written to the committed deployments/<env>/world.json.
 source "$(dirname "$0")/lib.sh"
@@ -139,10 +138,10 @@ cmd_git_version() {
 # Every package with an MVR name: the world packages plus currency.
 MVR_PACKAGES=(core character metadata creation variant power inventory generic_module killmail currency)
 
-# AppCap recipient: an explicit 0x address (the app key's), no fallback.
+# AppCap recipient: an explicit 0x address, no fallback.
 recipient_addr() {
     [[ "${1:-}" =~ ^0x[a-fA-F0-9]{64}$ ]] || {
-        echo "ERROR: recipient must be the app key's 0x address (got '${1:-}')" >&2
+        echo "ERROR: recipient must be a 0x address (got '${1:-}')" >&2
         exit 1
     }
     echo "$1"
