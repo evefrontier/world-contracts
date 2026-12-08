@@ -10,8 +10,8 @@
 #
 # bootstrap-* are one-time, manual steps per new (pkg, env) pair, run locally
 # with the @evefrontier SuiNS-owning mainnet key active, never in CI. Each mints
-# a permanent SuiNS subname and sends its AppCap to <recipient>: the app key's
-# address, which holds every env's AppCaps.
+# a permanent SuiNS subname and sends its AppCap to <recipient>, which must be
+# the app key's address (MVR_APPCAP_HOLDER in mvr-lib.sh). Both ask first.
 #
 # Object ids are read from / written to the committed deployments/<env>/world.json.
 source "$(dirname "$0")/lib.sh"
@@ -139,13 +139,21 @@ cmd_git_version() {
 # Every package with an MVR name: the world packages plus currency.
 MVR_PACKAGES=(core character metadata creation variant power inventory generic_module killmail currency)
 
-# AppCap recipient: an explicit 0x address (the app key's), no fallback.
+# AppCap recipient: must be given, and must be the app key's address.
 recipient_addr() {
-    [[ "${1:-}" =~ ^0x[a-fA-F0-9]{64}$ ]] || {
-        echo "ERROR: recipient must be the app key's 0x address (got '${1:-}')" >&2
+    [[ "${1:-}" == "$MVR_APPCAP_HOLDER" ]] || {
+        echo "ERROR: recipient must be the app key's address $MVR_APPCAP_HOLDER (got '${1:-}')" >&2
         exit 1
     }
     echo "$1"
+}
+
+# Ask before a mainnet registration; YES=1 skips the prompt.
+confirm() {
+    local reply
+    [[ "${YES:-}" == "1" ]] && return 0
+    read -r -p "Proceed? [y/N] " reply
+    [[ "$reply" =~ ^[yY]$ ]] || { echo "Aborted."; exit 1; }
 }
 
 # One-time bootstrap: register world-<pkg>-<env> on MAINNET and send its AppCap to the recipient.
@@ -184,7 +192,7 @@ cmd_bootstrap_appcap() {
 # first (YES=1 skips the prompt). Each AppCap is saved to world.json as it lands,
 # so a failed run can simply be re-run.
 cmd_bootstrap_missing() {
-    local env=$1 recipient pkg missing=() reply
+    local env=$1 recipient pkg missing=()
     recipient=$(recipient_addr "${2:-}")
     for pkg in "${MVR_PACKAGES[@]}"; do
         [[ -z "$(mvr_get "$env" "$pkg" appCap)" ]] && missing+=("$pkg")
@@ -195,10 +203,7 @@ cmd_bootstrap_missing() {
     fi
     echo "$env: will register on MAINNET and send each AppCap to $recipient:"
     for pkg in "${missing[@]}"; do echo "  $(mvr_name "$pkg" "$env")"; done
-    if [[ "${YES:-}" != "1" ]]; then
-        read -r -p "Proceed? [y/N] " reply
-        [[ "$reply" =~ ^[yY]$ ]] || { echo "Aborted."; exit 1; }
-    fi
+    confirm
     for pkg in "${missing[@]}"; do
         cmd_bootstrap_appcap "$env" "$pkg" "$recipient"
     done
@@ -224,6 +229,10 @@ case "$SUB" in
     set-network)  cmd_set_network  "$ENV" "$PKG" ;;
     git-version)  cmd_git_version  "$ENV" "$PKG" "${1:-}" "${2:-}" ;;
     set-appcap)      [[ -z "${1:-}" ]] && usage; mvr_set "$ENV" "$PKG" appCap "$1"; echo "appCap $PKG/$ENV = $1" ;;
-    bootstrap-appcap) cmd_bootstrap_appcap "$ENV" "$PKG" "${1:-}" ;;
+    bootstrap-appcap)
+        recipient_addr "${1:-}" >/dev/null
+        echo "$ENV: will register $(mvr_name "$PKG" "$ENV") on MAINNET and send its AppCap to $1"
+        confirm
+        cmd_bootstrap_appcap "$ENV" "$PKG" "$1" ;;
     *) usage ;;
 esac

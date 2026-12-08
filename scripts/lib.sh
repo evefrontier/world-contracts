@@ -24,9 +24,12 @@ get_env() {
     esac
 }
 
-# The chain live deploys to. live runs on testnet until mainnet launch; to move it,
-# change this, the live chain id in contracts/*/Move.toml and the live profile in
-# sdk/world-sdk/src/config/env.ts. The MVR names stay the same.
+# The chain live deploys to. live runs on testnet until mainnet launch. To move it:
+#   1. change this, the live chain id in contracts/*/Move.toml ("35834a8a") and the
+#      live profile in sdk/world-sdk/src/config/env.ts;
+#   2. clear [published.live] in contracts/*/Published.toml (fresh mainnet lineage);
+#   3. add mainnet support to `mvr.sh set-network` (it is testnet-only today).
+# The MVR names stay the same.
 LIVE_NETWORK="testnet"
 
 TESTNET_RPC="https://fullnode.testnet.sui.io:443"
@@ -42,10 +45,13 @@ get_network() {
 }
 
 get_rpc() {
-    case "$(get_network "$1")" in
+    local net
+    net=$(get_network "$1") || exit 1
+    case "$net" in
         localnet) echo "http://127.0.0.1:9000" ;;
         testnet)  echo "$TESTNET_RPC" ;;
         mainnet)  echo "$MAINNET_RPC" ;;
+        *) echo "get_rpc: no RPC for network '$net'" >&2; exit 1 ;;
     esac
 }
 
