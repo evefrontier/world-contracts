@@ -5,7 +5,14 @@
 /// call `connect` or `disconnect`, since both take its `Permit<Module>`.
 module power::grid_load;
 
-use core::{access, admin_service, entity::Entity, request::Request, requirement::Requirement};
+use core::{
+    access,
+    admin_service,
+    entity::Entity,
+    entity_key::EntityKey,
+    request::Request,
+    requirement::Requirement
+};
 use power::power_grid::{Self, DrawKind, ModulePowerSpec, PowerGrid};
 use std::internal::Permit;
 use sui::{bcs, clock::Clock, event};
@@ -63,6 +70,8 @@ public struct PriorityChanged has copy, drop {
 /// The admin changed a module's draw.
 public struct PowerSpecChanged has copy, drop {
     entity_id: ID,
+    /// The entity's game id, so the game server can match it without a lookup.
+    entity_key: EntityKey,
     module_id: u64,
     power_req: u64,
     draw_kind: DrawKind,
@@ -221,6 +230,7 @@ public fun admin_set_power_spec(
     clock: &Clock,
 ) {
     let entity_id = entity.id();
+    let entity_key = entity.key();
     let (_requirement, mut frame, grid) = power_grid::take_grid(
         entity,
         req,
@@ -230,7 +240,7 @@ public fun admin_set_power_spec(
     grid.settle(clock);
     grid.set_module_power(module_id, power_req, draw_kind);
     grid.regrant(entity_id);
-    event::emit(PowerSpecChanged { entity_id, module_id, power_req, draw_kind });
+    event::emit(PowerSpecChanged { entity_id, entity_key, module_id, power_req, draw_kind });
     frame.require(admin_service::admin_requirement());
     req.enqueue(frame);
 }
@@ -293,10 +303,12 @@ public fun priority_changed_fields(changed: &PriorityChanged): (ID, u64, u64) {
     (changed.entity_id, changed.module_id, changed.priority)
 }
 
-/// `(entity_id, module_id, power_req, draw_kind)`.
+/// `(entity_id, entity_key, module_id, power_req, draw_kind)`.
 #[test_only]
-public fun power_spec_changed_fields(changed: &PowerSpecChanged): (ID, u64, u64, DrawKind) {
-    (changed.entity_id, changed.module_id, changed.power_req, changed.draw_kind)
+public fun power_spec_changed_fields(
+    changed: &PowerSpecChanged,
+): (ID, EntityKey, u64, u64, DrawKind) {
+    (changed.entity_id, changed.entity_key, changed.module_id, changed.power_req, changed.draw_kind)
 }
 
 /// `(entity_id, module_id, online)`.

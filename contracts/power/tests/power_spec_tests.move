@@ -1,7 +1,7 @@
 #[test_only]
 module power::power_spec_tests;
 
-use core::{entity::Entity, test_helpers::setup};
+use core::{entity::Entity, entity_key::EntityKey, test_helpers::setup};
 use power::{
     grid_load::{Self, PowerSpecChanged},
     grid_scenario::{
@@ -67,6 +67,14 @@ fun stored_spec(
     (power_req, firm, priority, desired)
 }
 
+fun entity_key_of(scenario: &mut ts::Scenario, entity_id: ID): EntityKey {
+    ts::next_tx(scenario, owner());
+    let entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let key = entity.key();
+    ts::return_shared(entity);
+    key
+}
+
 fun grid_on(scenario: &mut ts::Scenario, entity_id: ID): bool {
     ts::next_tx(scenario, owner());
     let entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
@@ -96,7 +104,10 @@ fun raise_firm_draw_while_online() {
 
     let changed = event::events_by_type<PowerSpecChanged>();
     assert!(changed.length() == 1);
-    let (_, module_id, power_req, draw_kind) = changed[0].power_spec_changed_fields();
+    let (changed_id, entity_key, module_id, power_req, draw_kind) = changed[
+        0,
+    ].power_spec_changed_fields();
+    assert!(changed_id == entity_id && entity_key == entity_key_of(&mut scenario, entity_id));
     assert!(module_id == MOD_A && power_req == RAISED && draw_kind.is_firm());
     assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == RAISED);
     let (stored_req, firm, priority, desired) = stored_spec(&mut scenario, entity_id, MOD_A);
