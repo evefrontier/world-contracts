@@ -187,6 +187,7 @@ public struct PoolRate has copy, drop {
 /// every online Generator's pool), `BaysOffline` (that pool is empty only
 /// because the bays holding its type are offline), `GridOff` (Power Off or a
 /// trip), `NoPower` (an Elastic module the leftover can't carry), else `Online`.
+/// A module with no `power_req` needs no grant, so it never reads `NoPower`.
 public enum PowerStatus has copy, drop, store {
     Online,
     Off,
@@ -638,7 +639,7 @@ public fun projected_status(entity: &Entity, clock: &Clock): (u64, u64, vector<u
     grid.modules.length().do!(|i| {
         let (module_id, state) = grid.modules.get_entry_by_idx(i);
         used = used + draws[i];
-        if (state.desired_online && draws[i] > 0) online.push_back(*module_id);
+        if (state.desired_online && is_powered(state, draws[i])) online.push_back(*module_id);
     });
     (capacity, used, online)
 }
@@ -1408,15 +1409,21 @@ public(package) fun set_module_priority(grid: &mut PowerGrid, module_id: u64, pr
     grid.modules[&module_id].module_spec.priority = priority;
 }
 
+/// Change a module's draw. Aborts with `EWouldOverload` if that raises the
+/// desired Firm load above capacity. A change that doesn't raise it always
+/// applies, so an overloaded grid can be brought back within capacity.
 public(package) fun set_module_power(
     grid: &mut PowerGrid,
     module_id: u64,
     power_req: u64,
     draw_kind: DrawKind,
 ) {
+    let before = grid.desired_firm_mw();
     let module_spec = &mut grid.modules[&module_id].module_spec;
     module_spec.power_req = power_req;
     module_spec.draw_kind = draw_kind;
+    let after = grid.desired_firm_mw();
+    assert!(after <= before || after <= grid.capacity_mw(), EWouldOverload);
 }
 
 public(package) fun set_module_desired_online(grid: &mut PowerGrid, module_id: u64, online: bool) {
@@ -1536,8 +1543,13 @@ fun status_of(
     if (!state.desired_online) return PowerStatus::Off;
     if (fuel_short.is_some()) return fuel_short.destroy_some();
     if (!on) return PowerStatus::GridOff;
-    if (draw == 0) return PowerStatus::NoPower;
+    if (!is_powered(state, draw)) return PowerStatus::NoPower;
     PowerStatus::Online
+}
+
+/// Whether `draw` covers the module: it is granted power, or needs none.
+fun is_powered(state: &ModuleState, draw: u64): bool {
+    draw > 0 || state.module_spec.power_req == 0
 }
 
 /// Why modules lack fuel, given `pools` from `pools_of` and `offline_held` from

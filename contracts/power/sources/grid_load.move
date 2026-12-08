@@ -1,8 +1,8 @@
 /// Module connect, disconnect, priority, desired state and power spec. A module
 /// connects to the grid inside its own install and disconnects inside its own
 /// uninstall. The owner sets a module's desired state, the admin can change its
-/// draw, and `power_grid` derives the grant. Only the module's own package can call `connect` or `disconnect`,
-/// since both take its `Permit<Module>`.
+/// draw, and `power_grid` derives the grant. Only the module's own package can
+/// call `connect` or `disconnect`, since both take its `Permit<Module>`.
 module power::grid_load;
 
 use core::{access, admin_service, entity::Entity, request::Request, requirement::Requirement};
@@ -26,6 +26,8 @@ const EDrawBelowMin: vector<u8> = b"Module's granted draw is below the requireme
 const EDrawKindMismatch: vector<u8> = b"Module's draw kind does not match the requirement";
 #[error(code = 6)]
 const ENoGrant: vector<u8> = b"Module has no power granted";
+#[error(code = 9)]
+const EModuleOff: vector<u8> = b"Module needs no power but is not online";
 #[error(code = 7)]
 const EModuleStillInstalled: vector<u8> =
     b"Module component must be uninstalled before disconnecting";
@@ -206,10 +208,11 @@ public fun set_desired_state(
 }
 
 /// Change a connected module's `power_req` and `draw_kind`, keeping its
-/// priority, line loss and desired state. Works while the module is online. The
-/// grid regrants: like `set_desired_state`, a Firm draw above capacity trips it
-/// unless the action also holds a `fits_requirement`. The request needs an
-/// `admin_set_power_spec_requirement`, and the frame then requires the admin.
+/// priority, line loss and desired state. Works while the module is online, and
+/// the grid regrants. Aborts with `EWouldOverload` if the change raises the
+/// desired Firm load above capacity, so it never trips the grid. The request
+/// needs an `admin_set_power_spec_requirement`, and the frame then requires the
+/// admin.
 public fun admin_set_power_spec(
     entity: &mut Entity,
     req: &mut Request,
@@ -234,8 +237,9 @@ public fun admin_set_power_spec(
 }
 
 /// Abort unless the module in the next `OnlineRequirement` holds a grant of the
-/// required draw kind and size. Settles first, so a grid that
-/// ran out of fuel since the last touch fails here.
+/// required draw kind and size. A module that needs no power passes while it
+/// is desired online and the grid is on. Settles first, so a grid that ran out
+/// of fuel since the last touch fails here.
 public fun assert_online(entity: &mut Entity, req: &mut Request, clock: &Clock) {
     let entity_id = entity.id();
     let (requirement, frame, grid) = power_grid::take_grid(
@@ -261,7 +265,11 @@ fun enforce_online(requirement: &Requirement, grid: &PowerGrid) {
     grid.assert_module_connected(module_id);
     let state = grid.module_state(module_id);
     let granted = state.active_draw_at_last_settled();
-    assert!(granted > 0, ENoGrant);
+    if (state.power_req() == 0) {
+        assert!(state.desired_online() && grid.on_at_last_settled(), EModuleOff);
+    } else {
+        assert!(granted > 0, ENoGrant);
+    };
     assert!(state.draw_kind() == draw_kind, EDrawKindMismatch);
     assert!(granted >= draw, EDrawBelowMin);
 }

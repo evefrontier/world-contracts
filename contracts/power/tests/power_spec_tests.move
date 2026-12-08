@@ -3,11 +3,10 @@ module power::power_spec_tests;
 
 use core::{entity::Entity, test_helpers::setup};
 use power::{
-    grid_load::PowerSpecChanged,
+    grid_load::{Self, PowerSpecChanged},
     grid_scenario::{
         admin,
         admin_set_power_spec,
-        admin_set_power_spec_fitted,
         draw,
         elastic_power,
         enable_set_power_spec,
@@ -15,9 +14,11 @@ use power::{
         install_module,
         install_module_in_state,
         owner,
+        power,
         power_up,
         set_desired,
         setup_entity,
+        temp_action,
     },
     power_grid
 };
@@ -209,9 +210,9 @@ fun offline_module_draws_new_spec_when_online() {
     scenario.end();
 }
 
-/// Without the pre-filter, a Firm draw above capacity trips the grid.
-#[test]
-fun firm_draw_above_capacity_trips_grid() {
+/// A Firm draw above capacity is refused, so the grid doesn't trip.
+#[test, expected_failure(abort_code = power_grid::EWouldOverload)]
+fun firm_draw_above_capacity_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
@@ -228,46 +229,21 @@ fun firm_draw_above_capacity_trips_grid() {
         &clock,
     );
 
-    assert!(!grid_on(&mut scenario, entity_id));
-    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == 0);
-
-    clock.destroy_for_testing();
-    scenario.end();
+    abort
 }
 
-#[test]
-fun fitted_firm_draw_within_capacity_applies() {
-    let mut scenario = ts::begin(admin());
-    setup(&mut scenario);
-    let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = powered(&mut scenario, &clock);
-    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(DRAW), true, &clock);
-
-    admin_set_power_spec_fitted(
-        &mut scenario,
-        entity_id,
-        MOD_A,
-        RAISED,
-        power_grid::firm(),
-        &clock,
-    );
-
-    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == RAISED);
-
-    clock.destroy_for_testing();
-    scenario.end();
-}
-
+/// Switching an Elastic module to a Firm draw above capacity is refused too.
 #[test, expected_failure(abort_code = power_grid::EWouldOverload)]
-fun fitted_firm_draw_above_capacity_aborts() {
+fun switch_to_firm_above_capacity_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = powered(&mut scenario, &clock);
-    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(DRAW), true, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, elastic_power(TOO_BIG), true, &clock);
 
-    admin_set_power_spec_fitted(
+    admin_set_power_spec(
         &mut scenario,
+        admin(),
         entity_id,
         MOD_A,
         TOO_BIG,
@@ -276,6 +252,71 @@ fun fitted_firm_draw_above_capacity_aborts() {
     );
 
     abort
+}
+
+/// An offline module's draw doesn't count, so any draw is accepted.
+#[test]
+fun firm_draw_above_capacity_on_offline_module_applies() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+
+    admin_set_power_spec(
+        &mut scenario,
+        admin(),
+        entity_id,
+        MOD_A,
+        TOO_BIG,
+        power_grid::firm(),
+        &clock,
+    );
+
+    let (stored_req, _, _, _) = stored_spec(&mut scenario, entity_id, MOD_A);
+    assert!(stored_req == TOO_BIG);
+    assert!(grid_on(&mut scenario, entity_id));
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// On an overloaded grid, a lowering applies even while the load is still above
+/// capacity, and the grid can come back once the load fits.
+#[test]
+fun lowering_on_overloaded_grid_applies() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(TOO_BIG), true, &clock);
+    assert!(!grid_on(&mut scenario, entity_id));
+
+    admin_set_power_spec(
+        &mut scenario,
+        admin(),
+        entity_id,
+        MOD_A,
+        TOO_BIG - 1,
+        power_grid::firm(),
+        &clock,
+    );
+    admin_set_power_spec(
+        &mut scenario,
+        admin(),
+        entity_id,
+        MOD_A,
+        RAISED,
+        power_grid::firm(),
+        &clock,
+    );
+    power(&mut scenario, entity_id, true, &clock);
+
+    assert!(grid_on(&mut scenario, entity_id));
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == RAISED);
+
+    clock.destroy_for_testing();
+    scenario.end();
 }
 
 #[test, expected_failure(abort_code = core::admin_service::EUnauthorizedAdmin)]
@@ -343,4 +384,61 @@ fun module_spec_unchanged_by_other_modules_update() {
 
     clock.destroy_for_testing();
     scenario.end();
+}
+
+/// An online module lowered to no draw still reads Online and passes the online
+/// check, since it needs no grant.
+#[test]
+fun module_lowered_to_no_draw_stays_online() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, elastic_power(DRAW), true, &clock);
+
+    admin_set_power_spec(
+        &mut scenario,
+        admin(),
+        entity_id,
+        MOD_A,
+        0,
+        power_grid::elastic(),
+        &clock,
+    );
+
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == 0);
+    ts::next_tx(&mut scenario, owner());
+    let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+    assert!(power_grid::module_status(&entity, MOD_A, &clock) == power_grid::online_status());
+    let (_, _, online) = power_grid::projected_status(&entity, &clock);
+    assert!(online == vector[MOD_A]);
+    ts::return_shared(entity);
+    temp_action!(
+        &mut scenario,
+        entity_id,
+        power_grid::online_requirement(MOD_A, 0, power_grid::elastic()),
+        |entity, req| grid_load::assert_online(entity, req, &clock),
+    );
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// A module with no draw that is switched off fails the online check.
+#[test, expected_failure(abort_code = grid_load::EModuleOff)]
+fun module_with_no_draw_switched_off_fails_online_check() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(0), &clock);
+
+    temp_action!(
+        &mut scenario,
+        entity_id,
+        power_grid::online_requirement(MOD_A, 0, power_grid::firm()),
+        |entity, req| grid_load::assert_online(entity, req, &clock),
+    );
+
+    abort
 }
