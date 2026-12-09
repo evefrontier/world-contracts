@@ -12,7 +12,6 @@ MVR_REGISTRY="0x0e5d473a055b6b7d014af557a13ad9075157fdc19b6d51562a18511afd397727
 # The @evefrontier SuiNS parent-domain NFT (mainnet), owned by whoever bootstraps
 # new AppCaps. Passed as the `suins` arg to move_registry::register.
 MVR_SUINS_PARENT="0x105c5d747025164575750f155ef13fc60229ec2ea4dfcdd13315c87aeb70bfbc"
-
 # SuiNS namespace these names live under.
 MVR_NAMESPACE="@evefrontier"
 

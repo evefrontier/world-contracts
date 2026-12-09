@@ -5,11 +5,12 @@
 #   mvr.sh set-network       <env> <pkg>
 #   mvr.sh git-version       <env> <pkg> <ver> <commit>
 #   mvr.sh set-appcap        <env> <pkg> <appCapId>
-#   mvr.sh bootstrap-appcap  <env> <pkg>
+#   mvr.sh bootstrap-appcap  <env> <pkg> <recipient>
+#   mvr.sh bootstrap-missing <env> <recipient>
 #
-# bootstrap-appcap is a one-time, manual step per new (pkg, env) pair
-# It mints a permanent SuiNS subname, so run it deliberately with the
-# @evefrontier-owning mainnet key active, not as part of the automated deploy.
+# bootstrap-* are one-time, manual steps per new (pkg, env) pair, run locally
+# with the @evefrontier SuiNS-owning mainnet key active, never in CI. Each mints
+# a permanent SuiNS subname and sends its AppCap to <recipient>. Both ask first.
 #
 # Object ids are read from / written to the committed deployments/<env>/world.json.
 source "$(dirname "$0")/lib.sh"
@@ -19,6 +20,7 @@ GIT_REPO="https://github.com/evefrontier/world-contracts"
 
 usage() {
     echo "Usage: $0 <package-info|set-network|git-version|set-appcap|bootstrap-appcap> <env> <pkg> [args]" >&2
+    echo "       $0 bootstrap-missing <env> <recipient>" >&2
     exit 1
 }
 
@@ -85,7 +87,7 @@ cmd_package_info() {
     echo "PackageInfo $pkg ($name) = $pi_id"
 }
 
-# Repoint the mainnet name at the target-network PackageInfo + address.
+# Repoint the mainnet name's testnet entry at the env's PackageInfo + address.
 # AppCap key, MAINNET. Deploy mode only (new lineage).
 cmd_set_network() {
     local env=$1 pkg=$2
@@ -95,8 +97,13 @@ cmd_set_network() {
     app_cap=$(mvr_get "$env" "$pkg" appCap)
     [[ -z "$pi_id"   ]] && { echo "ERROR: no packageInfo for $pkg/$env — run package-info first" >&2; exit 1; }
     [[ -z "$app_cap" ]] && { echo "ERROR: no appCap for $pkg/$env — run set-appcap (manual bootstrap)" >&2; exit 1; }
+    # set_network maps a non-mainnet chain; a mainnet package is set with a different call.
+    [[ "$(get_network "$env")" == "testnet" ]] || {
+        echo "ERROR: set-network for $env on $(get_network "$env") is not supported yet (testnet only)" >&2
+        exit 1
+    }
 
-    ensure_client_env mainnet "$(get_rpc live)"
+    ensure_client_env mainnet "$MAINNET_RPC"
 
     sui client ptb \
         --move-call "$MVR_CORE_MAINNET::move_registry::unset_network" \
@@ -128,48 +135,87 @@ cmd_git_version() {
     echo "set_git_versioning $pkg v$version @ $commit"
 }
 
-# Resolve deployer from CLI, DEPLOYER_ADDRESS, or the deployer private key.
-deployer_addr() {
-    local addr=${1:-${DEPLOYER_ADDRESS:-}}
-    if [[ -z "$addr" ]]; then
-        local key=${DEPLOYER_PRIVATE_KEY:-${DEPLOYER_KEY:-}}
-        [[ -n "$key" ]] && addr=$(import_key "$key")
-    fi
-    [[ "$addr" =~ ^0x[a-fA-F0-9]{64}$ ]] || {
-        echo "ERROR: no deployer address — pass 0x… or set DEPLOYER_ADDRESS / DEPLOYER_PRIVATE_KEY in .env" >&2
+# Every package with an MVR name: the world packages plus currency.
+MVR_PACKAGES=(core character metadata creation variant power inventory generic_module killmail currency)
+
+# AppCap recipient: an explicit 0x address, no fallback.
+recipient_addr() {
+    [[ "${1:-}" =~ ^0x[a-fA-F0-9]{64}$ ]] || {
+        echo "ERROR: recipient must be a 0x address (got '${1:-}')" >&2
         exit 1
     }
-    echo "$addr"
+    echo "$1"
 }
 
-# One-time bootstrap: register world-<pkg>-<env> on MAINNET and send AppCap to the deployer.
+# Ask before a mainnet registration; YES=1 skips the prompt.
+confirm() {
+    local reply
+    [[ "${YES:-}" == "1" ]] && return 0
+    read -r -p "Proceed? [y/N] " reply
+    [[ "$reply" =~ ^[yY]$ ]] || { echo "Aborted."; exit 1; }
+}
+
+# One-time bootstrap: register world-<pkg>-<env> on MAINNET and send its AppCap to the recipient.
 cmd_bootstrap_appcap() {
     local env=$1 pkg=$2
-    local name out app_cap deployer
+    local name label out app_cap recipient
     [[ "$env" == "localnet" ]] && {
         echo "ERROR: bootstrap-appcap is mainnet-only — not for localnet" >&2
         exit 1
     }
-    deployer=$(deployer_addr "${3:-}")
+    recipient=$(recipient_addr "${3:-}")
+    app_cap=$(mvr_get "$env" "$pkg" appCap)
+    [[ -n "$app_cap" ]] && {
+        echo "ERROR: $pkg/$env already has appCap $app_cap" >&2
+        exit 1
+    }
     name=$(mvr_name "$pkg" "$env")
     # register() takes the app label only; the @evefrontier parent is MVR_SUINS_PARENT.
     label="${name#*/}"
     out="deployments/$env/$pkg.appcap.json"
 
-    ensure_client_env mainnet "$(get_rpc live)"
+    ensure_client_env mainnet "$MAINNET_RPC"
     run_ptb "register $name" "$out" \
         --move-call "$MVR_CORE_MAINNET::move_registry::register" \
             "@$MVR_REGISTRY" "@$MVR_SUINS_PARENT" "\"$label\"" "@0x6" --assign appcap \
-        --transfer-objects "[appcap]" "@$deployer"
+        --transfer-objects "[appcap]" "@$recipient"
 
     app_cap=$(jq -r '.objectChanges[] | select(.type=="created" and (.objectType|contains("AppCap"))) | .objectId' "$out" | head -1)
     [[ -z "$app_cap" ]] && { echo "ERROR: no AppCap created in $out" >&2; exit 1; }
 
     mvr_set "$env" "$pkg" appCap "$app_cap"
-    echo "bootstrap-appcap $pkg/$env: registered '$name', appCap = $app_cap -> $deployer"
+    echo "bootstrap-appcap $pkg/$env: registered '$name', appCap = $app_cap -> $recipient"
+}
+
+# Bootstrap every package of <env> that has no appCap yet. Lists them and asks
+# first (YES=1 skips the prompt). Each AppCap is saved to world.json as it lands,
+# so a failed run can simply be re-run.
+cmd_bootstrap_missing() {
+    local env=$1 recipient pkg missing=()
+    recipient=$(recipient_addr "${2:-}")
+    for pkg in "${MVR_PACKAGES[@]}"; do
+        [[ -z "$(mvr_get "$env" "$pkg" appCap)" ]] && missing+=("$pkg")
+    done
+    if [[ ${#missing[@]} -eq 0 ]]; then
+        echo "$env: every package has an appCap"
+        return 0
+    fi
+    echo "$env: will register on MAINNET and send each AppCap to $recipient:"
+    for pkg in "${missing[@]}"; do echo "  $(mvr_name "$pkg" "$env")"; done
+    confirm
+    for pkg in "${missing[@]}"; do
+        cmd_bootstrap_appcap "$env" "$pkg" "$recipient"
+    done
 }
 
 setup
+if [[ "${1:-}" == "bootstrap-missing" ]]; then
+    [[ $# -lt 3 ]] && usage
+    ENV=$(get_env "$2")
+    require_world_json "$ENV"
+    cmd_bootstrap_missing "$ENV" "$3"
+    exit 0
+fi
 [[ $# -lt 3 ]] && usage
 SUB=$1
 ENV=$(get_env "$2")
@@ -182,6 +228,10 @@ case "$SUB" in
     set-network)  cmd_set_network  "$ENV" "$PKG" ;;
     git-version)  cmd_git_version  "$ENV" "$PKG" "${1:-}" "${2:-}" ;;
     set-appcap)      [[ -z "${1:-}" ]] && usage; mvr_set "$ENV" "$PKG" appCap "$1"; echo "appCap $PKG/$ENV = $1" ;;
-    bootstrap-appcap) cmd_bootstrap_appcap "$ENV" "$PKG" "${1:-}" ;;
+    bootstrap-appcap)
+        recipient_addr "${1:-}" >/dev/null
+        echo "$ENV: will register $(mvr_name "$PKG" "$ENV") on MAINNET and send its AppCap to $1"
+        confirm
+        cmd_bootstrap_appcap "$ENV" "$PKG" "$1" ;;
     *) usage ;;
 esac

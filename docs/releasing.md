@@ -56,7 +56,7 @@ Run them **from `main`**.
 | Input | Meaning |
 |---|---|
 | `image_tag` | The released image to deploy, e.g. `dev-v1.2.0`, or `1.2.0` for stable tag `v1.2.0` (stable images drop the `v`) |
-| `env` | `dev`, `test`, `uat`, `ptu` or `live` (`live` is mainnet; the rest are testnet) |
+| `env` | `dev`, `test`, `uat`, `ptu` or `live` (all on testnet; `live` moves to mainnet at launch, see `LIVE_NETWORK` in [`scripts/lib.sh`](../scripts/lib.sh)) |
 | `mode` | `upgrade`: new version of the existing packages. `deploy`: fresh publish plus MVR `set_network` |
 | `version` | On-chain package version the MVR git metadata is recorded for (`1` after a fresh publish, then `2`, `3`, … per upgrade) |
 
@@ -91,12 +91,13 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 so the first v1 deploy to `test`, `uat`, `ptu` or `live` must use `mode: deploy`, `version: 1`.
 
 `deploy` checks that `deployments/<env>/world.json` has an MVR `appCap` for every world package.
-`ptu` has none yet; `test`, `uat` and `live` lack them for `creation`, `variant`, `power`, `generic_module` and
-`killmail`. Before the first deploy, register each missing one (once, by hand, with the
-`@evefrontier` mainnet key active) and merge the updated `world.json` into `main`:
+Every env has them all today. For a new package or env, register the missing ones (in local
+with the `@evefrontier` mainnet key active) and merge the updated `world.json` into `main`. The
+scripts show the recipient and ask before registering:
 
 ```bash
-./scripts/mvr.sh bootstrap-appcap <env> <pkg>
+./scripts/mvr.sh bootstrap-missing <env> <recipient>
+./scripts/mvr.sh bootstrap-appcap <env> <pkg> <recipient>
 ```
 
 If the AppCap already exists, record it with `./scripts/mvr.sh set-appcap <env> <pkg> <appCapId>`.

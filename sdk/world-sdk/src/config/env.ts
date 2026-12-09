@@ -17,7 +17,8 @@ const ENV_PROFILES: Record<Env, EnvProfile> = {
   uat: { network: 'testnet', mvrMode: 'registry', suffix: '-uat' },
   ptu: { network: 'testnet', mvrMode: 'registry', suffix: '-ptu' },
   test: { network: 'testnet', mvrMode: 'registry', suffix: '-test' },
-  live: { network: 'mainnet', mvrMode: 'registry', suffix: '' },
+  // testnet until mainnet launch; keep in step with LIVE_NETWORK in scripts/lib.sh.
+  live: { network: 'testnet', mvrMode: 'registry', suffix: '' },
 }
 
 export function envProfile(env: Env): EnvProfile {

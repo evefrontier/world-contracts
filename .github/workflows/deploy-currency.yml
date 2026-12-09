@@ -54,14 +54,14 @@ jobs:
         id: cfg
         env:
           IMAGE_TAG: ${{ inputs.image_tag }}
+          TARGET_ENV: ${{ inputs.env }}
         run: |
           [[ "$IMAGE_TAG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "ERROR: bad image_tag '$IMAGE_TAG'" >&2; exit 1; }
           image="${REGISTRY}/${{ github.repository_owner }}/${IMAGE_NAME}:${IMAGE_TAG}"
           echo "image=${image,,}" >> "$GITHUB_OUTPUT"
-          case "${{ inputs.env }}" in
-            dev|test|uat|ptu) echo "net=testnet" >> "$GITHUB_OUTPUT" ;;
-            live)         echo "net=mainnet" >> "$GITHUB_OUTPUT" ;;
-          esac
+          # The env's chain comes from scripts/lib.sh (LIVE_NETWORK for live).
+          net=$(bash -c 'source scripts/lib.sh && get_network "$1"' _ "$TARGET_ENV")
+          echo "net=$net" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

@@ -14,6 +14,21 @@
     },
     "currency": {
       "appCap": "0xc2346c5e6d8259f8675933ef8442d55a518ac5defe60af6af47ff4e77cabe01f"
+    },
+    "creation": {
+      "appCap": "0xda39b84328579eefeaafe781fc7bab6188574bfc4fae60c5537b782ff3f0540b"
+    },
+    "variant": {
+      "appCap": "0x05a1bef6531a5a461002c0c4780990dcbadbfc15ccdd8fb3363b3cf9dacf3af9"
+    },
+    "power": {
+      "appCap": "0xb75ec2bc0bdc2863b6030114838b7061caa89a74db59a2bf453b841a4bef0732"
+    },
+    "generic_module": {
+      "appCap": "0x6ad1f1386d6b7b557ba1ac671623e238f3c4a3bea2d3835588b9ce4e8bc79763"
+    },
+    "killmail": {
+      "appCap": "0xf4d36ece7e0bb2c7a9217d65717afac76d04f717b1b37c1ca5d5d14fc89ba780"
     }
   }
 }
