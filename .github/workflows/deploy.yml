@@ -94,6 +94,17 @@ jobs:
             echo "ERROR: deployments/$env/world.json missing — needed for mvr.*.appCap" >&2
             exit 1
           fi
+          # Seed the branch's records over the image's: the image may predate
+          # other envs' deploys, and its stale Published.toml would be copied
+          # back and roll their sections back. cat keeps the container files'
+          # owner; docker cp would leave them root-owned.
+          seed="$(mktemp -d)"
+          chmod 755 "$seed"  # mktemp's 0700 would hide it from the container user
+          for f in contracts/*/Published.toml; do
+            mkdir -p "$seed/$(dirname "$f")"
+            cp "$f" "$seed/$f"
+          done
+          cp "deployments/$env/world.json" "$seed/world.json"
           docker create --name "$CONTAINER" \
             -e CI=true \
             -e DEPLOYER_KEY -e APPCAP_KEY \
@@ -102,8 +113,16 @@ jobs:
             -e COMMIT="${{ github.sha }}" \
             --entrypoint bash \
             "${{ steps.cfg.outputs.image }}" \
-            -c "mkdir -p deployments/$env && cat /app/world.json.seed > deployments/$env/world.json && rm -f /app/world.json.seed && scripts/ci-deploy.sh"
-          docker cp "deployments/$env/world.json" "$CONTAINER:/app/world.json.seed"
+            -c 'set -euo pipefail
+              for f in /tmp/seed/contracts/*/Published.toml; do
+                dst="${f#/tmp/seed/}"
+                if [[ -d "$(dirname "$dst")" ]]; then cat "$f" > "$dst"; fi
+              done
+              mkdir -p "deployments/$TARGET_ENV"
+              cat /tmp/seed/world.json > "deployments/$TARGET_ENV/world.json"
+              exec scripts/ci-deploy.sh'
+          docker cp "$seed" "$CONTAINER:/tmp/seed"
+          rm -rf "$seed"
           docker start -a "$CONTAINER"
 
           # ci-deploy.sh exports the artifacts to commit; copy that
