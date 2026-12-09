@@ -23,7 +23,6 @@ use power::{
         power_up,
         setup_entity,
         admin,
-        volatility_limit,
     },
     power_grid
 };
@@ -33,8 +32,8 @@ const MOD_A: u64 = 401;
 const NEW_BAY: u64 = 9_002;
 /// 15 MW at `SCALE`.
 const OUTPUT: u64 = 15_000_000_000;
-/// Impulse limit 100, above the test fuel's impulse, so it never caps.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Fuel factor 90, the test fuel's impulse, so burn follows the impulse.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;
 
@@ -87,11 +86,9 @@ fun generator_installed_online_powers_module() {
         &mut scenario,
         entity_id,
         generator_id(0),
-        fuel_type(),
-        vector[],
+        vector[fuel_type()],
+        vector[FUEL_FACTOR],
         OUTPUT,
-        IMPULSE_LIMIT,
-        volatility_limit(),
         true,
         &clock,
     );
@@ -127,7 +124,7 @@ fun module_installed_online_draws() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     power_up(&mut scenario, entity_id, 1, &clock);
     install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(DRAW), true, &clock);
     ts::next_tx(&mut scenario, owner());
@@ -180,11 +177,9 @@ fun admin_only_startup_powers_module() {
         &mut scenario,
         entity_id,
         generator_id(0),
-        fuel_type(),
-        vector[],
+        vector[fuel_type()],
+        vector[FUEL_FACTOR],
         OUTPUT,
-        IMPULSE_LIMIT,
-        volatility_limit(),
         true,
         &clock,
     );

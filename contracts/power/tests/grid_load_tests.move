@@ -46,8 +46,8 @@ const OV_D: u64 = 504;
 const OV_E: u64 = 505;
 /// 15 MW at `SCALE`.
 const OUTPUT: u64 = 15_000_000_000;
-/// Impulse limit 100, above the test fuel's impulse, so it never caps.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Fuel factor 90, the test fuel's impulse, so burn follows the impulse.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;
 /// Long enough at 10 MW that the whole tank burns, in ms.
@@ -57,7 +57,7 @@ const OTHER_TYPE: u64 = 8;
 
 /// Grid on, one online Generator of `OUTPUT`, fuel full. Modules are installed by the test.
 fun powered(scenario: &mut ts::Scenario, clock: &Clock): ID {
-    let entity_id = setup_entity(scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], clock);
+    let entity_id = setup_entity(scenario, vector[OUTPUT], vector[FUEL_FACTOR], clock);
     power_up(scenario, entity_id, 1, clock);
     entity_id
 }
@@ -344,7 +344,7 @@ fun fractional_firm_draw_reads_back_exactly() {
     let entity_id = setup_entity(
         &mut scenario,
         vector[2_500_000_000],
-        vector[IMPULSE_LIMIT],
+        vector[FUEL_FACTOR],
         &clock,
     );
     power_up(&mut scenario, entity_id, 1, &clock);
@@ -373,7 +373,7 @@ fun elastic_takes_a_fractional_leftover() {
     let entity_id = setup_entity(
         &mut scenario,
         vector[2_500_000_000],
-        vector[IMPULSE_LIMIT],
+        vector[FUEL_FACTOR],
         &clock,
     );
     power_up(&mut scenario, entity_id, 1, &clock);
@@ -397,7 +397,7 @@ fun overview_power_example() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[mw(100)], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[mw(100)], vector[FUEL_FACTOR], &clock);
     power_up(&mut scenario, entity_id, 1, &clock);
     install_module(&mut scenario, entity_id, OV_A, firm_power(mw(70)), &clock);
     install_module(&mut scenario, entity_id, OV_B, firm_power(mw(20)), &clock);
@@ -441,7 +441,7 @@ fun desired_state_is_stored_without_power() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
     set_desired(&mut scenario, entity_id, MOD_A, true, &clock);
 
@@ -786,11 +786,9 @@ fun switch_on_without_fuel_trips_and_reads_no_fuel() {
         &mut scenario,
         entity_id,
         grid_scenario::generator_id(0),
-        OTHER_TYPE,
-        vector[],
+        vector[OTHER_TYPE],
+        vector[FUEL_FACTOR],
         OUTPUT,
-        IMPULSE_LIMIT,
-        grid_scenario::volatility_limit(),
         &clock,
     );
     power_up(&mut scenario, entity_id, 1, &clock);

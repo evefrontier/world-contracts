@@ -130,19 +130,18 @@ public struct Fuel has copy, drop, store {
     unit_volume: u64,
 }
 
-/// A Generator's fuel type, limits and online state, held by the grid.
+/// A Generator's fuels, output and online state, held by the grid. The game
+/// server sets the fuels and output; the chain uses them as given.
 public struct GeneratorState has copy, drop, store {
-    /// The one fuel type it burns. Only `set_generator_fuel_type` changes it.
+    /// The one fuel type it burns, one of `fuels`. Only the owner's
+    /// `set_generator_fuel_type` changes it;
     fuel_type: u64,
-    /// Types the owner may switch to. Empty for a fixed-type Generator.
-    selectable_fuel_types: vector<u64>,
-    /// Rated output, MW at `SCALE`. The admin can change it with
-    /// `grid_generator::admin_set_generator_output`.
+    /// Fuel factor of each fuel type it can burn: MW per kg/s burned, at
+    /// `SCALE`, > 0, so burn = load ÷ factor. Never empty.
+    fuels: VecMap<u64, u64>,
+    /// Output while it burns, MW at `SCALE`; 0 supplies nothing. The admin can
+    /// change it with `grid_generator::admin_set_generator_output`.
     max_output_mw: u64,
-    /// Most impulse it can use, at `SCALE`.
-    impulse_limit: u64,
-    /// Volatility that gives full rated output, at `SCALE`.
-    volatility_limit: u64,
     online: bool,
 }
 
@@ -175,11 +174,11 @@ public enum DrawKind has copy, drop, store {
 }
 
 /// One pool's burn inputs for a stretch of time with fixed grants: what it
-/// holds, and each of its supplying Generators' usable impulse and output.
+/// holds, and each of its supplying Generators' fuel factor and output.
 public struct PoolRate has copy, drop {
     fuel_type: u64,
     quantity: u64,
-    impulses: vector<u64>,
+    fuel_factors: vector<u64>,
     outputs: vector<u64>,
 }
 
@@ -999,16 +998,15 @@ public fun generator_fuel_type(state: &GeneratorState): u64 {
     state.fuel_type
 }
 
-public fun selectable_fuel_types(state: &GeneratorState): vector<u64> {
-    state.selectable_fuel_types
+/// The fuel types a Generator can burn.
+public fun generator_fuel_types(state: &GeneratorState): vector<u64> {
+    state.fuels.keys()
 }
 
-public fun impulse_limit(state: &GeneratorState): u64 {
-    state.impulse_limit
-}
-
-public fun volatility_limit(state: &GeneratorState): u64 {
-    state.volatility_limit
+/// The fuel factor for each of `generator_fuel_types`, at `SCALE`.
+public fun generator_fuel_factors(state: &GeneratorState): vector<u64> {
+    let (_, factors) = state.fuels.into_keys_values();
+    factors
 }
 
 public fun online(state: &GeneratorState): bool {
@@ -1352,24 +1350,12 @@ public(package) fun connect_generator(
     grid: &mut PowerGrid,
     generator_id: u64,
     fuel_type: u64,
-    selectable_fuel_types: vector<u64>,
+    fuels: VecMap<u64, u64>,
     max_output_mw: u64,
-    impulse_limit: u64,
-    volatility_limit: u64,
 ) {
     grid
         .generators
-        .insert(
-            generator_id,
-            GeneratorState {
-                fuel_type,
-                selectable_fuel_types,
-                max_output_mw,
-                impulse_limit,
-                volatility_limit,
-                online: false,
-            },
-        );
+        .insert(generator_id, GeneratorState { fuel_type, fuels, max_output_mw, online: false });
 }
 
 /// Remove a Generator. An online Generator's output leaves `capacity_mw`.
@@ -1383,12 +1369,16 @@ public(package) fun set_generator_online(grid: &mut PowerGrid, generator_id: u64
     grid.generators.get_mut(&generator_id).online = online;
 }
 
-public(package) fun set_generator_max_output(
+/// Replace a Generator's output and fuels; the caller settles first.
+public(package) fun set_generator_output(
     grid: &mut PowerGrid,
     generator_id: u64,
     max_output_mw: u64,
+    fuels: VecMap<u64, u64>,
 ) {
-    grid.generators.get_mut(&generator_id).max_output_mw = max_output_mw;
+    let state = grid.generators.get_mut(&generator_id);
+    state.max_output_mw = max_output_mw;
+    state.fuels = fuels;
 }
 
 public(package) fun set_generator_fuel_type(
@@ -1543,8 +1533,8 @@ fun generator_status_of(
     on: bool,
 ): PowerStatus {
     if (!state.online) return PowerStatus::Off;
-    if (!pools.contains(&state.fuel_type)) {
-        return if (offline_held.contains(&state.fuel_type)) PowerStatus::BaysOffline
+    if (active_factor(pools, state).is_none()) {
+        return if (holds_offline(offline_held, state)) PowerStatus::BaysOffline
         else PowerStatus::NoFuel
     };
     if (!on) PowerStatus::GridOff else PowerStatus::Online
@@ -1589,13 +1579,18 @@ fun fuel_short(
         let (_, state) = grid.generators.get_entry_by_idx(i);
         if (state.online) {
             any_online = true;
-            if (pools.contains(&state.fuel_type)) supplied = true
-            else if (offline_held.contains(&state.fuel_type)) offline = true;
+            if (active_factor(pools, state).is_some()) supplied = true
+            else if (holds_offline(offline_held, state)) offline = true;
         };
     });
     if (!any_online || supplied) option::none()
     else if (offline) option::some(PowerStatus::BaysOffline)
     else option::some(PowerStatus::NoFuel)
+}
+
+/// Whether an offline bay holds the Generator's fuel type.
+fun holds_offline(offline_held: &vector<u64>, state: &GeneratorState): bool {
+    offline_held.contains(&state.fuel_type)
 }
 
 /// Fuel types held by an offline bay, each once. One pass over the bays.
@@ -1750,19 +1745,19 @@ fun pool_rates(grid: &PowerGrid, pools: &VecMap<u64, Fuel>): vector<PoolRate> {
         let (_, state) = grid.generators.get_entry_by_idx(i);
         let output = output_from(pools, state);
         if (output > 0) {
-            let pool = &pools[&state.fuel_type];
-            let idx = rates.find_index!(|rate| rate.fuel_type == state.fuel_type);
+            let fuel_type = state.fuel_type;
+            let idx = rates.find_index!(|rate| rate.fuel_type == fuel_type);
             if (idx.is_none()) {
                 rates.push_back(PoolRate {
-                    fuel_type: state.fuel_type,
-                    quantity: pool.quantity,
-                    impulses: vector[],
+                    fuel_type,
+                    quantity: pools[&fuel_type].quantity,
+                    fuel_factors: vector[],
                     outputs: vector[],
                 });
             };
             let last = rates.length() - 1;
             let rate = &mut rates[idx.destroy_or!(last)];
-            rate.impulses.push_back(fuel_math::usable_impulse(pool.impulse, state.impulse_limit));
+            rate.fuel_factors.push_back(state.fuels[&fuel_type]);
             rate.outputs.push_back(output);
         };
     });
@@ -1772,10 +1767,10 @@ fun pool_rates(grid: &PowerGrid, pools: &VecMap<u64, Fuel>): vector<PoolRate> {
 /// A pool's burn over `elapsed_ms` at `load` of `capacity`, uncapped.
 fun rate_burn(rate: &PoolRate, capacity: u64, load: u64, elapsed_ms: u64): u128 {
     let mut burn = 0u128;
-    rate.impulses.length().do!(|i| {
+    rate.fuel_factors.length().do!(|i| {
         burn =
             burn + fuel_math::generator_burn(
-                rate.impulses[i],
+                rate.fuel_factors[i],
                 capacity,
                 rate.outputs[i],
                 load as u128,
@@ -1823,10 +1818,18 @@ fun effective_capacity_of(grid: &PowerGrid, bays: &VecMap<u64, FuelBayState>): u
 
 /// A Generator's output with `pools` from `pools_of`, MW at `SCALE`: its
 /// `max_output_mw` as the game server sent it, which already includes volatility
-/// and heat, or 0 while offline or its pool is empty.
+/// and heat, or 0 while offline or its fuel type's pool is empty.
 fun output_from(pools: &VecMap<u64, Fuel>, state: &GeneratorState): u64 {
-    if (!state.online || !pools.contains(&state.fuel_type)) return 0;
+    if (!state.online || active_factor(pools, state).is_none()) return 0;
     state.max_output_mw
+}
+
+/// The factor of the fuel a Generator burns with `pools` from `pools_of`: its
+/// `fuel_type`'s, or `None` while that pool is empty. It never moves to another
+/// fuel by itself.
+fun active_factor(pools: &VecMap<u64, Fuel>, state: &GeneratorState): Option<u64> {
+    if (!pools.contains(&state.fuel_type)) return option::none();
+    option::some(state.fuels[&state.fuel_type])
 }
 
 /// Quantity-weighted blend of the online bays holding `fuel_type`, or of every

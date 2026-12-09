@@ -45,8 +45,8 @@ const MOD_A: u64 = 401;
 /// Plain units: a quarter of the default bay's 50_000.
 const QUARTER_UNITS: u64 = 12_500;
 const OTHER_TYPE: u64 = 8;
-/// Impulse limit 100, above the test fuel's impulse, so it never caps.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Fuel factor 90, the test fuel's impulse, so burn follows the impulse.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 
 // === Helpers ===
 
@@ -141,7 +141,7 @@ fun withdraw_everything_after_burn() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let mut clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[mw(15)], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[mw(15)], vector[FUEL_FACTOR], &clock);
     power_up(&mut scenario, entity_id, 1, &clock);
     install_module(&mut scenario, entity_id, MOD_A, firm_power(mw(10)), &clock);
     set_desired(&mut scenario, entity_id, MOD_A, true, &clock);
@@ -166,7 +166,7 @@ fun withdraw_more_than_left_after_burn_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let mut clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[mw(15)], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[mw(15)], vector[FUEL_FACTOR], &clock);
     power_up(&mut scenario, entity_id, 1, &clock);
     install_module(&mut scenario, entity_id, MOD_A, firm_power(mw(10)), &clock);
     set_desired(&mut scenario, entity_id, MOD_A, true, &clock);
@@ -385,7 +385,7 @@ fun withdraw_from_bay_more_than_left_after_burn_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let mut clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[mw(15)], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[mw(15)], vector[FUEL_FACTOR], &clock);
     power_up(&mut scenario, entity_id, 1, &clock);
     install_module(&mut scenario, entity_id, MOD_A, firm_power(mw(10)), &clock);
     set_desired(&mut scenario, entity_id, MOD_A, true, &clock);
@@ -602,7 +602,7 @@ fun siphon_all_clears_the_type_and_cuts_power() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[mw(15)], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[mw(15)], vector[FUEL_FACTOR], &clock);
     power_up(&mut scenario, entity_id, 1, &clock);
     install_module(&mut scenario, entity_id, MOD_A, firm_power(mw(10)), &clock);
     set_desired(&mut scenario, entity_id, MOD_A, true, &clock);

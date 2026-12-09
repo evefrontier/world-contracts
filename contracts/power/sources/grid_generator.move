@@ -1,4 +1,4 @@
-/// Generator install, uninstall, on/off, fuel type and rated output. Installing
+/// Generator install, uninstall, on/off, fuel type, and its output and fuels. Installing
 /// the component connects it to the grid. Borrows the grid and asks `power_grid`
 /// to write capacity.
 module power::grid_generator;
@@ -13,7 +13,7 @@ use core::{
 };
 use power::{generator, power_grid};
 use std::string::String;
-use sui::{bcs, clock::Clock, event};
+use sui::{bcs, clock::Clock, event, vec_map::{Self, VecMap}};
 
 // === Errors ===
 
@@ -29,10 +29,6 @@ const EGeneratorNotOnline: vector<u8> = b"Generator's online state does not matc
 const EOutputBelowMin: vector<u8> = b"Generator output is below the requirement";
 #[error(code = 7)]
 const EWrongTenant: vector<u8> = b"Generators can only move between entities of the same tenant";
-#[error(code = 8)]
-const EZeroImpulseLimit: vector<u8> = b"Generator impulse limit must be greater than zero";
-#[error(code = 9)]
-const EZeroVolatilityLimit: vector<u8> = b"Generator volatility limit must be greater than zero";
 #[error(code = 10)]
 const EFuelTypeNotSelectable: vector<u8> = b"Fuel type is not one the Generator can burn";
 #[error(code = 11)]
@@ -41,6 +37,21 @@ const ESameFuelType: vector<u8> = b"Generator already burns this fuel type";
 const EGeneratorOnline: vector<u8> = b"Switch the Generator offline before changing its fuel type";
 #[error(code = 13)]
 const ETooManyGenerators: vector<u8> = b"Power grid has reached its maximum installed generators";
+#[error(code = 14)]
+const ENoFuels: vector<u8> = b"Generator needs at least one fuel";
+#[error(code = 15)]
+const EFuelsLengthMismatch: vector<u8> = b"Each fuel type needs one fuel factor";
+#[error(code = 16)]
+const EDuplicateFuelType: vector<u8> = b"Generator lists a fuel type twice";
+#[error(code = 17)]
+const EZeroFuelFactor: vector<u8> = b"Fuel factor must be greater than zero";
+#[error(code = 18)]
+const ETooManyFuels: vector<u8> = b"Generator lists too many fuels";
+
+// === Constants ===
+
+/// Most fuels one Generator can list.
+const MAX_GENERATOR_FUELS: u64 = 100;
 
 // === Structs ===
 
@@ -53,10 +64,9 @@ public struct GeneratorConnected has copy, drop {
     entity_id: ID,
     generator_id: u64,
     fuel_type: u64,
-    selectable_fuel_types: vector<u64>,
+    fuel_types: vector<u64>,
+    fuel_factors: vector<u64>,
     max_output_mw: u64,
-    impulse_limit: u64,
-    volatility_limit: u64,
 }
 
 public struct GeneratorDisconnected has copy, drop {
@@ -70,13 +80,15 @@ public struct GeneratorToggled has copy, drop {
     online: bool,
 }
 
-/// The admin changed a Generator's rated output.
+/// The admin changed a Generator's output and fuels.
 public struct GeneratorOutputChanged has copy, drop {
     entity_id: ID,
     /// The entity's game id, so the game server can match it without a lookup.
     entity_key: EntityKey,
     generator_id: u64,
     max_output_mw: u64,
+    fuel_types: vector<u64>,
+    fuel_factors: vector<u64>,
 }
 
 /// The owner switched an offline Generator to burn `fuel_type`.
@@ -88,30 +100,24 @@ public struct GeneratorFuelTypeChanged has copy, drop {
 
 // === Public Functions ===
 
-/// Install a Generator burning `fuel_type` and add it to the grid, `online` or offline.
-/// `selectable_fuel_types` is empty for a fixed-type Generator, else lists the
-/// types the owner may switch to, `fuel_type` among them. Output and limits at
-/// `SCALE`; an output of 0 supplies nothing.
-/// Admin-gated.
+/// Install a Generator and add it to the grid, `online` or offline. It can burn
+/// any of `fuel_types`, each at the matching fuel factor (at `SCALE`), and burns
+/// `fuel_type`, one of them, until the owner switches it. It gives
+/// `max_output_mw` (at `SCALE`; 0 supplies nothing) while it burns. Admin-gated.
 public fun install(
     entity: &mut Entity,
     component_id: u64,
     name: Option<String>,
     fuel_type: u64,
-    selectable_fuel_types: vector<u64>,
+    fuel_types: vector<u64>,
+    fuel_factors: vector<u64>,
     max_output_mw: u64,
-    impulse_limit: u64,
-    volatility_limit: u64,
     online: bool,
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    assert!(impulse_limit > 0, EZeroImpulseLimit);
-    assert!(volatility_limit > 0, EZeroVolatilityLimit);
-    assert!(
-        selectable_fuel_types.is_empty() || selectable_fuel_types.contains(&fuel_type),
-        EFuelTypeNotSelectable,
-    );
+    let fuels = new_fuels(fuel_types, fuel_factors);
+    assert!(fuel_types.contains(&fuel_type), EFuelTypeNotSelectable);
     let entity_id = entity.id();
     let req = generator::install(entity, component_id, name, ctx);
     let grid = power_grid::grid_mut(entity);
@@ -120,24 +126,16 @@ public fun install(
         ETooManyGenerators,
     );
     grid.settle(clock);
-    grid.connect_generator(
-        component_id,
-        fuel_type,
-        selectable_fuel_types,
-        max_output_mw,
-        impulse_limit,
-        volatility_limit,
-    );
+    grid.connect_generator(component_id, fuel_type, fuels, max_output_mw);
     if (online) grid.set_generator_online(component_id, true);
     grid.regrant(entity_id);
     event::emit(GeneratorConnected {
         entity_id,
         generator_id: component_id,
         fuel_type,
-        selectable_fuel_types,
+        fuel_types,
+        fuel_factors,
         max_output_mw,
-        impulse_limit,
-        volatility_limit,
     });
     if (online) event::emit(GeneratorToggled { entity_id, generator_id: component_id, online });
     req
@@ -183,10 +181,9 @@ public fun migrate(
         generator_id,
         name,
         state.generator_fuel_type(),
-        state.selectable_fuel_types(),
+        state.generator_fuel_types(),
+        state.generator_fuel_factors(),
         state.max_output_mw(),
-        state.impulse_limit(),
-        state.volatility_limit(),
         state.online(),
         clock,
         ctx,
@@ -221,8 +218,8 @@ public fun set_generator(
     req.enqueue(frame);
 }
 
-/// Switch an offline Generator to burn `fuel_type`, one of its selectable
-/// types. It changes nothing until the Generator comes back online.
+/// Switch an offline Generator to burn `fuel_type`, one of its fuels. It
+/// changes nothing until the Generator comes back online.
 public fun set_generator_fuel_type(
     entity: &mut Entity,
     req: &mut Request,
@@ -238,7 +235,7 @@ public fun set_generator_fuel_type(
     assert!(power_grid::generators(grid).contains(&generator_id), EGeneratorNotConnected);
     let state = power_grid::generators(grid).get(&generator_id);
     assert!(!state.online(), EGeneratorOnline);
-    assert!(state.selectable_fuel_types().contains(&fuel_type), EFuelTypeNotSelectable);
+    assert!(state.generator_fuel_types().contains(&fuel_type), EFuelTypeNotSelectable);
     assert!(state.generator_fuel_type() != fuel_type, ESameFuelType);
     grid.set_generator_fuel_type(generator_id, fuel_type);
     event::emit(GeneratorFuelTypeChanged { entity_id, generator_id, fuel_type });
@@ -246,18 +243,23 @@ public fun set_generator_fuel_type(
     req.enqueue(frame);
 }
 
-/// Change a connected Generator's rated output, online or offline; 0 supplies
-/// nothing. Settles first, so burn up to now uses the old output, then regrants:
-/// like switching a Generator offline, a drop below the desired Firm load trips
-/// the grid unless the action also holds a `fits_requirement`. The request needs
-/// an `admin_set_generator_output_requirement`, and the frame then requires the admin.
+/// Replace a connected Generator's output and fuels, online or offline, as
+/// `install` takes them; 0 output supplies nothing. The fuels must still include
+/// the type it burns, so the owner's choice stands. Settles first, so burn up to
+/// now uses the old values, then regrants: like switching a Generator offline, a
+/// drop below the desired Firm load trips the grid unless the action also holds
+/// a `fits_requirement`. The request needs an
+/// `admin_set_generator_output_requirement`, and the frame then requires the admin.
 public fun admin_set_generator_output(
     entity: &mut Entity,
     req: &mut Request,
     generator_id: u64,
     max_output_mw: u64,
+    fuel_types: vector<u64>,
+    fuel_factors: vector<u64>,
     clock: &Clock,
 ) {
+    let fuels = new_fuels(fuel_types, fuel_factors);
     let entity_id = entity.id();
     let entity_key = entity.key();
     let (_requirement, mut frame, grid) = power_grid::take_grid(
@@ -266,10 +268,19 @@ public fun admin_set_generator_output(
         power_grid::admin_set_generator_output_permit(),
     );
     assert!(power_grid::generators(grid).contains(&generator_id), EGeneratorNotConnected);
+    let burning = power_grid::generators(grid).get(&generator_id).generator_fuel_type();
+    assert!(fuel_types.contains(&burning), EFuelTypeNotSelectable);
     grid.settle(clock);
-    grid.set_generator_max_output(generator_id, max_output_mw);
+    grid.set_generator_output(generator_id, max_output_mw, fuels);
     grid.regrant(entity_id);
-    event::emit(GeneratorOutputChanged { entity_id, entity_key, generator_id, max_output_mw });
+    event::emit(GeneratorOutputChanged {
+        entity_id,
+        entity_key,
+        generator_id,
+        max_output_mw,
+        fuel_types,
+        fuel_factors,
+    });
     frame.require(admin_service::admin_requirement());
     req.enqueue(frame);
 }
@@ -287,6 +298,23 @@ public fun assert_generator(entity: &mut Entity, req: &mut Request) {
 
 // === Private Functions ===
 
+/// Map each of `fuel_types` to its factor in `fuel_factors`. Aborts unless both
+/// list the same number (1 to `MAX_GENERATOR_FUELS`), no type repeats and every
+/// factor is above 0.
+fun new_fuels(fuel_types: vector<u64>, fuel_factors: vector<u64>): VecMap<u64, u64> {
+    let count = fuel_types.length();
+    assert!(count > 0, ENoFuels);
+    assert!(count <= MAX_GENERATOR_FUELS, ETooManyFuels);
+    assert!(fuel_factors.length() == count, EFuelsLengthMismatch);
+    let mut fuels = vec_map::empty();
+    count.do!(|i| {
+        assert!(fuel_factors[i] > 0, EZeroFuelFactor);
+        assert!(!fuels.contains(&fuel_types[i]), EDuplicateFuelType);
+        fuels.insert(fuel_types[i], fuel_factors[i]);
+    });
+    fuels
+}
+
 /// Abort if a Generator is short of a `GeneratorRequirement`.
 fun enforce_generator(requirement: &Requirement, grid: &power_grid::PowerGrid) {
     let mut encoded = bcs::new(requirement.data());
@@ -303,20 +331,18 @@ fun enforce_generator(requirement: &Requirement, grid: &power_grid::PowerGrid) {
 
 // === Test Functions ===
 
-/// `(entity_id, generator_id, fuel_type, selectable_fuel_types, max_output_mw,
-/// impulse_limit, volatility_limit)`.
+/// `(entity_id, generator_id, fuel_type, fuel_types, fuel_factors, max_output_mw)`.
 #[test_only]
 public fun generator_connected_fields(
     generator_connected: &GeneratorConnected,
-): (ID, u64, u64, vector<u64>, u64, u64, u64) {
+): (ID, u64, u64, vector<u64>, vector<u64>, u64) {
     (
         generator_connected.entity_id,
         generator_connected.generator_id,
         generator_connected.fuel_type,
-        generator_connected.selectable_fuel_types,
+        generator_connected.fuel_types,
+        generator_connected.fuel_factors,
         generator_connected.max_output_mw,
-        generator_connected.impulse_limit,
-        generator_connected.volatility_limit,
     )
 }
 
@@ -340,10 +366,17 @@ public fun generator_toggled_fields(generator_toggled: &GeneratorToggled): (ID, 
     (generator_toggled.entity_id, generator_toggled.generator_id, generator_toggled.online)
 }
 
-/// `(entity_id, entity_key, generator_id, max_output_mw)`.
+/// `(entity_id, entity_key, generator_id, max_output_mw, fuel_types, fuel_factors)`.
 #[test_only]
 public fun generator_output_changed_fields(
     changed: &GeneratorOutputChanged,
-): (ID, EntityKey, u64, u64) {
-    (changed.entity_id, changed.entity_key, changed.generator_id, changed.max_output_mw)
+): (ID, EntityKey, u64, u64, vector<u64>, vector<u64>) {
+    (
+        changed.entity_id,
+        changed.entity_key,
+        changed.generator_id,
+        changed.max_output_mw,
+        changed.fuel_types,
+        changed.fuel_factors,
+    )
 }

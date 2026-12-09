@@ -29,8 +29,6 @@ use power::{
         starting_fuel,
         stored_draw,
         thermal,
-        volatility,
-        volatility_limit,
     },
     power_grid::{Self, DrawChanged, Fuel, PoolView, PowerStatus}
 };
@@ -44,8 +42,8 @@ const OTHER_TYPE: u64 = 8;
 const FUEL_C: u64 = 9_003;
 /// 15 MW each, at `SCALE`.
 const OUTPUT: u64 = 15_000_000_000;
-/// Impulse limit 100, above both test fuels.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Fuel factor 90, the main test fuel's impulse.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 /// `OTHER_TYPE` fuel: impulse 45, 1_000 kg.
 const OTHER_IMPULSE: u64 = 45_000_000_000;
 const OTHER_UNITS: u64 = 1_000;
@@ -60,7 +58,7 @@ fun two_pools(scenario: &mut ts::Scenario, draw: u64, clock: &Clock): ID {
 
 /// `two_pools` with `other_units` kg in the `OTHER_TYPE` pool.
 fun two_pools_holding(scenario: &mut ts::Scenario, draw: u64, other_units: u64, clock: &Clock): ID {
-    let entity_id = setup_entity(scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], clock);
+    let entity_id = setup_entity(scenario, vector[OUTPUT], vector[FUEL_FACTOR], clock);
     install_other_generator(scenario, entity_id, clock);
     install_fuel(scenario, entity_id, FUEL_B, fuel_capacity(), clock);
     deposit_typed(
@@ -86,11 +84,9 @@ fun install_other_generator(scenario: &mut ts::Scenario, entity_id: ID, clock: &
         scenario,
         entity_id,
         generator_id(1),
-        OTHER_TYPE,
-        vector[],
+        vector[OTHER_TYPE],
+        vector[OTHER_IMPULSE],
         OUTPUT,
-        IMPULSE_LIMIT,
-        volatility_limit(),
         clock,
     );
 }
@@ -156,7 +152,7 @@ fun two_pools_burn_independently() {
 }
 
 /// Output is the rated output as sent: the game server already applies
-/// volatility, so a calm pool (volatility 1 against a limit of 2) still gives 15 MW.
+/// volatility, so a calm pool (volatility 1) still gives the full 15 MW.
 #[test]
 fun output_ignores_pool_volatility() {
     let mut scenario = ts::begin(admin());
@@ -167,11 +163,9 @@ fun output_ignores_pool_volatility() {
         &mut scenario,
         entity_id,
         generator_id(0),
-        fuel_type(),
-        vector[],
+        vector[fuel_type()],
+        vector[FUEL_FACTOR],
         OUTPUT,
-        IMPULSE_LIMIT,
-        2 * volatility(),
         &clock,
     );
     power_up(&mut scenario, entity_id, 1, &clock);
@@ -194,11 +188,9 @@ fun empty_pool_generator_stays_online_and_supplies_nothing() {
         &mut scenario,
         entity_id,
         generator_id(0),
-        OTHER_TYPE,
-        vector[],
+        vector[OTHER_TYPE],
+        vector[OTHER_IMPULSE],
         OUTPUT,
-        IMPULSE_LIMIT,
-        volatility_limit(),
         &clock,
     );
     power_up(&mut scenario, entity_id, 1, &clock);
@@ -422,7 +414,7 @@ fun idle_pools_never_run_out() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     install_other_generator(&mut scenario, entity_id, &clock);
     power_up(&mut scenario, entity_id, 2, &clock);
 
@@ -552,7 +544,7 @@ fun generator_status_reads_its_own_pool() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     install_other_generator(&mut scenario, entity_id, &clock);
     power_up(&mut scenario, entity_id, 2, &clock);
 
@@ -592,11 +584,9 @@ fun fuel_of_another_type_reads_no_fuel() {
         &mut scenario,
         entity_id,
         generator_id(0),
-        OTHER_TYPE,
-        vector[],
+        vector[OTHER_TYPE],
+        vector[OTHER_IMPULSE],
         OUTPUT,
-        IMPULSE_LIMIT,
-        volatility_limit(),
         &clock,
     );
     power_up(&mut scenario, entity_id, 1, &clock);
@@ -659,7 +649,7 @@ fun one_type_burns_its_bays_in_proportion_beside_another_type() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let mut clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     install_fuel(&mut scenario, entity_id, FUEL_C, fuel_capacity(), &clock);
     deposit_typed(
         &mut scenario,
@@ -712,11 +702,9 @@ fun emergency_on_other(scenario: &mut ts::Scenario, other_units: u64, clock: &Cl
         scenario,
         entity_id,
         generator_id(0),
-        OTHER_TYPE,
         vector[OTHER_TYPE, fuel_type()],
+        vector[OTHER_IMPULSE, FUEL_FACTOR],
         OUTPUT,
-        IMPULSE_LIMIT,
-        volatility_limit(),
         clock,
     );
     install_fuel(scenario, entity_id, FUEL_B, fuel_capacity(), clock);

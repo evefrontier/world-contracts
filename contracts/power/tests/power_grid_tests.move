@@ -21,8 +21,8 @@ use sui::{clock::{Self, Clock}, test_scenario as ts};
 const MOD_A: u64 = 401;
 /// 15 MW at `SCALE`.
 const OUTPUT: u64 = 15_000_000_000;
-/// Impulse limit 100, above the test fuel's impulse, so it never caps.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Fuel factor 90, the test fuel's impulse, so burn follows the impulse.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;
 const IMPULSE: u64 = 90_000_000_000;
@@ -99,7 +99,7 @@ fun huge_outputs_saturate_capacity() {
     let entity_id = setup_entity(
         &mut scenario,
         vector[max, max],
-        vector[IMPULSE_LIMIT, IMPULSE_LIMIT],
+        vector[FUEL_FACTOR, FUEL_FACTOR],
         &clock,
     );
     grid_scenario::power_up(&mut scenario, entity_id, 2, &clock);
@@ -230,7 +230,7 @@ fun uninstall_with_generator_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     uninstall_grid(&mut scenario, entity_id);
 
     abort
@@ -379,7 +379,7 @@ fun check_aborts_when_used_above() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     grid_scenario::power_up(&mut scenario, entity_id, 1, &clock);
     install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
     grid_scenario::set_desired(&mut scenario, entity_id, MOD_A, true, &clock);
@@ -409,7 +409,7 @@ fun power_on_by_non_owner_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
 
     grid_scenario::as_stranger!(
         &mut scenario,

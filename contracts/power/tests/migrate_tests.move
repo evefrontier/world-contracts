@@ -32,7 +32,6 @@ use power::{
         setup_entity,
         starting_fuel,
         thermal,
-        volatility_limit,
         fuel_type,
         containment_rating,
         stashed_fuel,
@@ -48,8 +47,8 @@ const MOD_A: u64 = 401;
 const OUTPUT: u64 = 15_000_000_000;
 /// 25 MW at `SCALE`.
 const OUTPUT_2: u64 = 25_000_000_000;
-/// Impulse limit 100, above the test fuel's impulse, so it never caps.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Fuel factor 90, the test fuel's impulse, so burn follows the impulse.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;
 const SECOND_FUEL_ID: u64 = 9_002;
@@ -81,7 +80,7 @@ fun migrate_module_keeps_spec_and_desired_state() {
     let mut scenario = ts::begin(admin());
     let clock = clock::create_for_testing(scenario.ctx());
     core::test_helpers::setup(&mut scenario);
-    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     power_up(&mut scenario, from, 1, &clock);
     install_module(&mut scenario, from, MOD_A, firm_power(DRAW), &clock);
     set_desired(&mut scenario, from, MOD_A, true, &clock);
@@ -145,7 +144,7 @@ fun migrate_generator_moves_its_output_and_online_state() {
     let from = setup_entity(
         &mut scenario,
         vector[OUTPUT, OUTPUT_2],
-        vector[IMPULSE_LIMIT, IMPULSE_LIMIT],
+        vector[FUEL_FACTOR, FUEL_FACTOR],
         &clock,
     );
     power_up(&mut scenario, from, 2, &clock);
@@ -172,9 +171,8 @@ fun migrate_generator_moves_its_output_and_online_state() {
     );
     assert!(state.online());
     assert!(state.max_output_mw() == OUTPUT);
-    assert!(state.impulse_limit() == IMPULSE_LIMIT);
-    assert!(state.volatility_limit() == volatility_limit());
-    assert!(state.generator_fuel_type() == fuel_type());
+    assert!(state.generator_fuel_types() == vector[fuel_type()]);
+    assert!(state.generator_fuel_factors() == vector[FUEL_FACTOR]);
 
     clock.destroy_for_testing();
     scenario.end();
@@ -185,7 +183,7 @@ fun migrate_generator_by_non_admin_aborts() {
     let mut scenario = ts::begin(admin());
     let clock = clock::create_for_testing(scenario.ctx());
     core::test_helpers::setup(&mut scenario);
-    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     let to = setup_empty_grid(&mut scenario, 2, &clock);
 
     migrate_generator(&mut scenario, owner(), from, to, generator_id(0), &clock);
@@ -198,7 +196,7 @@ fun migrate_generator_across_tenants_aborts() {
     let mut scenario = ts::begin(admin());
     let clock = clock::create_for_testing(scenario.ctx());
     core::test_helpers::setup(&mut scenario);
-    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     let to = setup_empty_grid_in_tenant(&mut scenario, 2, b"OTHER", &clock);
 
     migrate_generator(&mut scenario, admin(), from, to, generator_id(0), &clock);
@@ -258,7 +256,7 @@ fun migrate_fuel_settles_burn_first() {
     let mut scenario = ts::begin(admin());
     let mut clock = clock::create_for_testing(scenario.ctx());
     core::test_helpers::setup(&mut scenario);
-    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     power_up(&mut scenario, from, 1, &clock);
     install_module(&mut scenario, from, MOD_A, firm_power(DRAW), &clock);
     set_desired(&mut scenario, from, MOD_A, true, &clock);
@@ -284,7 +282,7 @@ fun migrate_fuel_keeps_the_bay_online() {
     let mut scenario = ts::begin(admin());
     let clock = clock::create_for_testing(scenario.ctx());
     core::test_helpers::setup(&mut scenario);
-    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let from = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     power_up(&mut scenario, from, 1, &clock);
     install_module(&mut scenario, from, MOD_A, firm_power(DRAW), &clock);
     set_desired(&mut scenario, from, MOD_A, true, &clock);

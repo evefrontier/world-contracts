@@ -19,11 +19,6 @@ public fun ms_per_second(): u64 {
     MS_PER_SECOND
 }
 
-/// Usable impulse: the pool's impulse, capped at the Generator's impulse_limit. Fixed point at SCALE.
-public fun usable_impulse(pool_impulse: u64, impulse_limit: u64): u64 {
-    pool_impulse.min(impulse_limit)
-}
-
 // === Package Functions ===
 
 /// Quantity-weighted average of the pool's stat and the stat just added.
@@ -61,26 +56,26 @@ public(package) fun volume(quantity: u64, unit_volume: u64): u128 {
 }
 
 /// One online Generator's burn over `elapsed_ms`, at `SCALE`, rounded up:
-/// its load (`load × output ÷ capacity_mw`) over `usable_impulse` (at `SCALE`).
+/// its load (`load × output ÷ capacity_mw`) over its `fuel_factor` (at `SCALE`).
 /// The share stays in the numerator, so a load that does not split evenly
 /// still burns. Capped at `u64::MAX`, so a sum over generators fits a u128.
 public(package) fun generator_burn(
-    usable_impulse: u64,
+    fuel_factor: u64,
     capacity_mw: u64,
     output_mw: u64,
     load: u128,
     elapsed_ms: u128,
 ): u128 {
-    // MW and fuel share `SCALE`; this one cancels the impulse's.
+    // MW and fuel share `SCALE`; this one cancels the fuel factor's.
     let numerator = (load as u256) * (output_mw as u256) * (SCALE as u256) * (elapsed_ms as u256);
-    let denominator = (capacity_mw as u256) * (usable_impulse as u256) * (MS_PER_SECOND as u256);
+    let denominator = (capacity_mw as u256) * (fuel_factor as u256) * (MS_PER_SECOND as u256);
     let burn = (numerator + denominator - 1) / denominator;
     (burn.min(std::u64::max_value!() as u256)) as u128
 }
 
 // === Test Functions ===
 
-/// 1 MW split across two equal generators at impulse 1: each burns 0.5 a second.
+/// 1 MW split across two equal generators at fuel factor 1: each burns 0.5 a second.
 #[test]
 fun half_share_burns_half_the_load() {
     assert!(generator_burn(SCALE, 2 * SCALE, SCALE, SCALE as u128, 1) == 500_000);
@@ -88,24 +83,17 @@ fun half_share_burns_half_the_load() {
     assert!(generator_burn(SCALE, 2 * SCALE, SCALE, SCALE as u128, 3_000) == 1_500_000_000);
 }
 
-/// 10 MW at impulse 46.6666 burns 0.214286 a second; burden plays no part.
+/// 10 MW at fuel factor 46.6666 burns 0.214286 a second.
 #[test]
-fun scaled_impulse_burns() {
+fun scaled_fuel_factor_burns() {
     assert!(
         generator_burn(46_666_600_000, 10 * SCALE, 10 * SCALE, 10 * (SCALE as u128), 1_000) == 214_286_021,
     );
 }
 
-/// A tiny impulse with a huge load caps at `u64::MAX`.
+/// A tiny fuel factor with a huge load caps at `u64::MAX`.
 #[test]
 fun burn_caps_at_u64_max() {
     let max = std::u64::max_value!();
     assert!(generator_burn(1, max, max, max as u128, 1_000_000) == max as u128);
-}
-
-/// The pool's impulse is used up to the Generator's limit.
-#[test]
-fun usable_impulse_caps_at_limit() {
-    assert!(usable_impulse(25 * SCALE, 50 * SCALE) == 25 * SCALE);
-    assert!(usable_impulse(90 * SCALE, 50 * SCALE) == 50 * SCALE);
 }
