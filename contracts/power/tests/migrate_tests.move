@@ -171,6 +171,7 @@ fun migrate_generator_moves_its_output_and_online_state() {
     );
     assert!(state.online());
     assert!(state.max_output_mw() == OUTPUT);
+    assert!(state.generator_fuel_type() == fuel_type());
     assert!(state.generator_fuel_types() == vector[fuel_type()]);
     assert!(state.generator_fuel_factors() == vector[FUEL_FACTOR]);
 

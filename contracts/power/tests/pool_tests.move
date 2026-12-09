@@ -783,3 +783,102 @@ fun emergency_set_to_another_type_burns_that_pool() {
     clock.destroy_for_testing();
     scenario.end();
 }
+
+/// Generator 0's status and `MOD_A`'s status at `clock`.
+fun emergency_statuses(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    clock: &Clock,
+): (PowerStatus, PowerStatus) {
+    ts::next_tx(scenario, owner());
+    let entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let generator = power_grid::generator_status(&entity, generator_id(0), clock);
+    let module_status = power_grid::module_status(&entity, MOD_A, clock);
+    ts::return_shared(entity);
+    (generator, module_status)
+}
+
+/// Each fuel keeps its own factor: after the game raises the default fuel's
+/// factor to 180 and the owner switches to it, 10 MW burns 55_555_556 a second
+/// there, half the 111_111_112 at factor 90.
+#[test]
+fun switched_fuel_burns_at_its_own_factor() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = emergency_on_other(&mut scenario, OTHER_UNITS, &clock);
+    grid_scenario::enable_set_generator_output(&mut scenario, entity_id);
+    grid_scenario::admin_set_generator_fuels(
+        &mut scenario,
+        admin(),
+        entity_id,
+        0,
+        OUTPUT,
+        vector[OTHER_TYPE, fuel_type()],
+        vector[OTHER_IMPULSE, 2 * FUEL_FACTOR],
+        &clock,
+    );
+
+    switch_emergency_to(&mut scenario, entity_id, fuel_type(), &clock);
+
+    clock.set_for_testing(1_000);
+    let own_left = projected_bay_amount(&mut scenario, entity_id, fuel_bay_id(), &clock);
+    assert!(own_left == starting_fuel() - 55_555_556);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// Once its own fuel runs dry it reads No fuel, even though a bay holds
+/// another fuel it lists: only the fuel it burns counts.
+#[test]
+fun other_listed_fuel_does_not_count_as_supply() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = emergency_on_other(&mut scenario, 1, &clock);
+
+    clock.set_for_testing(10_000);
+    let (generator, module_status) = emergency_statuses(&mut scenario, entity_id, &clock);
+    assert!(generator == power_grid::no_fuel_status());
+    assert!(module_status == power_grid::no_fuel_status());
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// Its own fuel's bay switched off reads Bays offline.
+#[test]
+fun own_bay_offline_reads_bays_offline() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = emergency_on_other(&mut scenario, 1, &clock);
+
+    set_fuel_bay(&mut scenario, entity_id, FUEL_B, false, &clock);
+
+    let (generator, _) = emergency_statuses(&mut scenario, entity_id, &clock);
+    assert!(generator == power_grid::bays_offline_status());
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// Once its own fuel runs dry, a switched-off bay of another fuel it lists
+/// still reads No fuel, not Bays offline: only the fuel it burns counts.
+#[test]
+fun other_fuel_bay_offline_reads_no_fuel() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = emergency_on_other(&mut scenario, 1, &clock);
+    clock.set_for_testing(10_000);
+
+    set_fuel_bay(&mut scenario, entity_id, fuel_bay_id(), false, &clock);
+
+    let (generator, _) = emergency_statuses(&mut scenario, entity_id, &clock);
+    assert!(generator == power_grid::no_fuel_status());
+
+    clock.destroy_for_testing();
+    scenario.end();
+}

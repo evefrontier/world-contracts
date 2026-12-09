@@ -413,6 +413,7 @@ fun install_zero_fuel_factor_aborts() {
     abort
 }
 
+/// 101 fuels is one past the cap of 100.
 #[test, expected_failure(abort_code = grid_generator::ETooManyFuels)]
 fun install_too_many_fuels_aborts() {
     let mut scenario = ts::begin(admin());
@@ -420,13 +421,14 @@ fun install_too_many_fuels_aborts() {
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
 
-    install_emergency(
-        &mut scenario,
-        entity_id,
-        vector[1, 2, 3, 4, 5, 6, 7, 8, 9],
-        vector[1, 1, 1, 1, 1, 1, 1, 1, 1],
-        &clock,
-    );
+    let mut fuel_types = vector[];
+    let mut fuel_factors = vector[];
+    101u64.do!(|i| {
+        fuel_types.push_back(i + 1);
+        fuel_factors.push_back(1);
+    });
+
+    install_emergency(&mut scenario, entity_id, fuel_types, fuel_factors, &clock);
 
     abort
 }
