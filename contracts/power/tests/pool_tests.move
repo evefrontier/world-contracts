@@ -155,10 +155,10 @@ fun two_pools_burn_independently() {
     scenario.end();
 }
 
-/// Output is rated × volatility share: pool volatility 1 against a limit of 2
-/// gives half of 15 MW: 7.5 MW, the fraction kept.
+/// Output is the rated output as sent: the game server already applies
+/// volatility, so a calm pool (volatility 1 against a limit of 2) still gives 15 MW.
 #[test]
-fun output_scales_with_volatility() {
+fun output_ignores_pool_volatility() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
@@ -176,7 +176,7 @@ fun output_scales_with_volatility() {
     );
     power_up(&mut scenario, entity_id, 1, &clock);
 
-    assert!(capacity(&mut scenario, entity_id, &clock) == 7_500_000_000);
+    assert!(capacity(&mut scenario, entity_id, &clock) == OUTPUT);
 
     clock.destroy_for_testing();
     scenario.end();

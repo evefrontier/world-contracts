@@ -1821,13 +1821,12 @@ fun effective_capacity_of(grid: &PowerGrid, bays: &VecMap<u64, FuelBayState>): u
     if (grid.on_at_last_settled) grid.capacity_of(bays) else 0
 }
 
-/// A Generator's output with `pools` from `pools_of`, MW at `SCALE`: rated output
-/// scaled by its pool's volatility, or 0 while offline or its pool is empty.
+/// A Generator's output with `pools` from `pools_of`, MW at `SCALE`: its
+/// `max_output_mw` as the game server sent it, which already includes volatility
+/// and heat, or 0 while offline or its pool is empty.
 fun output_from(pools: &VecMap<u64, Fuel>, state: &GeneratorState): u64 {
     if (!state.online || !pools.contains(&state.fuel_type)) return 0;
-    let pool = &pools[&state.fuel_type];
-    let share = fuel_math::volatility_share(pool.volatility, state.volatility_limit);
-    fuel_math::generator_output(state.max_output_mw, share)
+    state.max_output_mw
 }
 
 /// Quantity-weighted blend of the online bays holding `fuel_type`, or of every

@@ -19,27 +19,9 @@ public fun ms_per_second(): u64 {
     MS_PER_SECOND
 }
 
-// TODO: the stand-ins below are a sharp bend; swap for the smooth curve once
-// its formula and precision are shared.
 /// Usable impulse: the pool's impulse, capped at the Generator's impulse_limit. Fixed point at SCALE.
 public fun usable_impulse(pool_impulse: u64, impulse_limit: u64): u64 {
     pool_impulse.min(impulse_limit)
-}
-
-/// Share of rated output the pool's volatility allows:
-/// `min(volatility × SCALE ÷ volatility_limit, SCALE)`, at `SCALE`. Any
-/// volatility above zero gives a share of at least 1, so the fuel still burns.
-public fun volatility_share(pool_volatility: u64, volatility_limit: u64): u64 {
-    let share = (pool_volatility as u128) * (SCALE as u128) / (volatility_limit as u128);
-    let share = (share.min(SCALE as u128)) as u64;
-    if (pool_volatility > 0) share.max(1) else share
-}
-
-/// MW a Generator sends out at `share`, both at `SCALE`: `max_output_mw × share ÷ SCALE`,
-/// floored, but at least 1 (1e-9 MW) while both are above zero.
-public fun generator_output(max_output_mw: u64, share: u64): u64 {
-    let output = ((max_output_mw as u128) * (share as u128) / (SCALE as u128)) as u64;
-    if (max_output_mw > 0 && share > 0) output.max(1) else output
 }
 
 // === Package Functions ===
@@ -126,32 +108,4 @@ fun burn_caps_at_u64_max() {
 fun usable_impulse_caps_at_limit() {
     assert!(usable_impulse(25 * SCALE, 50 * SCALE) == 25 * SCALE);
     assert!(usable_impulse(90 * SCALE, 50 * SCALE) == 50 * SCALE);
-}
-
-/// Share scales with volatility up to the limit, then stays at `SCALE`.
-#[test]
-fun volatility_share_caps_at_scale() {
-    assert!(volatility_share(SCALE / 2, SCALE) == SCALE / 2);
-    assert!(volatility_share(SCALE, SCALE) == SCALE);
-    assert!(volatility_share(3 * SCALE, SCALE) == SCALE);
-    assert!(volatility_share(0, SCALE) == 0);
-    assert!(volatility_share(1, 30 * SCALE) == 1);
-}
-
-/// Output is rated × share, floored, but at least 1 for any share.
-#[test]
-fun generator_output_floors() {
-    assert!(generator_output(15 * SCALE, SCALE) == 15 * SCALE);
-    assert!(generator_output(15 * SCALE, SCALE / 2) == 7_500_000_000);
-    assert!(generator_output(15, SCALE / 2) == 7);
-    assert!(generator_output(15 * SCALE, 1) == 15);
-    assert!(generator_output(1, 1) == 1);
-    assert!(generator_output(15 * SCALE, 0) == 0);
-}
-
-/// A fractional rating keeps its fraction.
-#[test]
-fun fractional_mw_output() {
-    assert!(generator_output(2_500_000_000, SCALE) == 2_500_000_000);
-    assert!(generator_output(500_000_000, SCALE / 2) == 250_000_000);
 }
