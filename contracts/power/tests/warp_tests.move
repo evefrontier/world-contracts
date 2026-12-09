@@ -45,7 +45,7 @@ const MOD_A: u64 = 401;
 /// Plain units: a quarter of the default bay's 50_000.
 const QUARTER_UNITS: u64 = 12_500;
 const OTHER_TYPE: u64 = 8;
-/// Fuel factor 90, the test fuel's impulse, so burn follows the impulse.
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
 const FUEL_FACTOR: u64 = 90_000_000_000;
 
 // === Helpers ===

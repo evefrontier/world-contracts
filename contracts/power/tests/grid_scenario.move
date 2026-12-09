@@ -36,6 +36,8 @@ const FUEL_CAPACITY: u64 = 100_000;
 const STARTING_FUEL: u64 = 50_000;
 /// Fuel stats at `SCALE` (1e9): impulse 90, burden 14, volatility 1.
 const IMPULSE: u64 = 90_000_000_000;
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 const BURDEN: u64 = 14_000_000_000;
 const VOLATILITY: u64 = 1_000_000_000;
 const FUEL_TYPE: u64 = 7;
@@ -98,8 +100,8 @@ public fun burden(): u64 { BURDEN }
 
 public fun volatility(): u64 { VOLATILITY }
 
-/// Fuel factor equal to the test fuel's impulse, so burn follows the impulse.
-public fun fuel_factor(): u64 { IMPULSE }
+/// The generator fuel factor the helpers install.
+public fun fuel_factor(): u64 { FUEL_FACTOR }
 
 public fun fuel_type(): u64 { FUEL_TYPE }
 
@@ -1486,7 +1488,7 @@ public fun admin_set_generator_output(
         index,
         max_output_mw,
         vector[FUEL_TYPE],
-        vector[IMPULSE],
+        vector[FUEL_FACTOR],
         clock,
     );
 }

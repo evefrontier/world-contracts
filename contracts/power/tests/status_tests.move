@@ -34,7 +34,7 @@ const FUEL_B: u64 = 9_002;
 const OUTPUT: u64 = 15_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;
-/// Fuel factor 90, the test fuel's impulse, so burn follows the impulse.
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
 const FUEL_FACTOR: u64 = 90_000_000_000;
 /// Long enough at 10 MW that the whole bay burns, in ms.
 const DEPLETING_MS: u64 = 10_000_000_000_000;

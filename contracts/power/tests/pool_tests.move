@@ -42,10 +42,12 @@ const OTHER_TYPE: u64 = 8;
 const FUEL_C: u64 = 9_003;
 /// 15 MW each, at `SCALE`.
 const OUTPUT: u64 = 15_000_000_000;
-/// Fuel factor 90, the main test fuel's impulse.
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
 const FUEL_FACTOR: u64 = 90_000_000_000;
 /// `OTHER_TYPE` fuel: impulse 45, 1_000 kg.
 const OTHER_IMPULSE: u64 = 45_000_000_000;
+/// Generator fuel factor for `OTHER_TYPE`, 45 (MW per kg/s at `SCALE`).
+const OTHER_FACTOR: u64 = 45_000_000_000;
 const OTHER_UNITS: u64 = 1_000;
 
 // === Helpers ===
@@ -85,7 +87,7 @@ fun install_other_generator(scenario: &mut ts::Scenario, entity_id: ID, clock: &
         entity_id,
         generator_id(1),
         vector[OTHER_TYPE],
-        vector[OTHER_IMPULSE],
+        vector[OTHER_FACTOR],
         OUTPUT,
         clock,
     );
@@ -189,7 +191,7 @@ fun empty_pool_generator_stays_online_and_supplies_nothing() {
         entity_id,
         generator_id(0),
         vector[OTHER_TYPE],
-        vector[OTHER_IMPULSE],
+        vector[OTHER_FACTOR],
         OUTPUT,
         &clock,
     );
@@ -585,7 +587,7 @@ fun fuel_of_another_type_reads_no_fuel() {
         entity_id,
         generator_id(0),
         vector[OTHER_TYPE],
-        vector[OTHER_IMPULSE],
+        vector[OTHER_FACTOR],
         OUTPUT,
         &clock,
     );
@@ -625,7 +627,7 @@ fun impulse_above_limit_burns_faster() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let mut clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[OTHER_IMPULSE], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[OTHER_FACTOR], &clock);
     power_up(&mut scenario, entity_id, 1, &clock);
     install_module(&mut scenario, entity_id, MOD_A, firm_power(mw(10)), &clock);
     set_desired(&mut scenario, entity_id, MOD_A, true, &clock);
@@ -703,7 +705,7 @@ fun emergency_on_other(scenario: &mut ts::Scenario, other_units: u64, clock: &Cl
         entity_id,
         generator_id(0),
         vector[OTHER_TYPE, fuel_type()],
-        vector[OTHER_IMPULSE, FUEL_FACTOR],
+        vector[OTHER_FACTOR, FUEL_FACTOR],
         OUTPUT,
         clock,
     );
@@ -815,7 +817,7 @@ fun switched_fuel_burns_at_its_own_factor() {
         0,
         OUTPUT,
         vector[OTHER_TYPE, fuel_type()],
-        vector[OTHER_IMPULSE, 2 * FUEL_FACTOR],
+        vector[OTHER_FACTOR, 2 * FUEL_FACTOR],
         &clock,
     );
 

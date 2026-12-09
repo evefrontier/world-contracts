@@ -32,7 +32,7 @@ const MOD_A: u64 = 401;
 const NEW_BAY: u64 = 9_002;
 /// 15 MW at `SCALE`.
 const OUTPUT: u64 = 15_000_000_000;
-/// Fuel factor 90, the test fuel's impulse, so burn follows the impulse.
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
 const FUEL_FACTOR: u64 = 90_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;

@@ -20,7 +20,7 @@ use power::{
 };
 use sui::{clock::{Self, Clock}, event, test_scenario as ts};
 
-/// Fuel factor 90, the test fuel's impulse, so burn follows the impulse.
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
 const FUEL_FACTOR: u64 = 90_000_000_000;
 /// 10 MW and 5 MW at `SCALE`.
 const OUTPUT_A: u64 = 10_000_000_000;
