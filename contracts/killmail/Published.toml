@@ -13,9 +13,9 @@ upgrade-capability = "0xfecc177d46b1720fb4a054f110b9aea239fa73f9d70b6b5aa8bcfeaf
 
 [published.test]
 chain-id = "4c78adac"
-published-at = "0x2ddac97efb879e517c6c8c2d1f6665083930341e6dba83247ee83ce33fb5d0c0"
-original-id = "0x2ddac97efb879e517c6c8c2d1f6665083930341e6dba83247ee83ce33fb5d0c0"
+published-at = "0xb8a9d6955c37c8ced7c56b5f2d163f4cca44f0a0af83d3aa7eb1b8d57de4c3e1"
+original-id = "0xb8a9d6955c37c8ced7c56b5f2d163f4cca44f0a0af83d3aa7eb1b8d57de4c3e1"
 version = 1
 toolchain-version = "1.78.0"
 build-config = { flavor = "sui", edition = "2024" }
-upgrade-capability = "0xcb5fae866982ca3a513db8a4b9bbf1c33df99c7ffa8e025eeb98ce7c64a89471"
+upgrade-capability = "0xc72882d6cf4d99f05359e17f4c847656eb3ff126245cebe94aac9430ceb8ebb2"
