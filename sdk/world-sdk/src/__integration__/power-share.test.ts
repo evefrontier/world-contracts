@@ -75,8 +75,7 @@ describe('power sharing (localnet)', () => {
       componentId: GENERATOR_ID,
       maxOutputMw: mw(100n),
       fuelType: 1n,
-      impulseLimit: 100n * POWER_SCALE,
-      volatilityLimit: 1n,
+      fuels: [{ fuelType: 1n, fuelFactor: 90n * POWER_SCALE }],
     })
     installFuelBay(createTx, config, creation, {
       componentId: BAY_ID,

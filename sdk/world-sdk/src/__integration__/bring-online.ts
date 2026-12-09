@@ -58,8 +58,12 @@ export async function installInventoryPower(
     componentId: GENERATOR_ID,
     maxOutputMw: 10n * POWER_SCALE,
     fuelType: INVENTORY_FUEL.fuelType,
-    impulseLimit: 100n * POWER_SCALE,
-    volatilityLimit: 1n,
+    fuels: [
+      {
+        fuelType: INVENTORY_FUEL.fuelType,
+        fuelFactor: INVENTORY_FUEL.impulse,
+      },
+    ],
   })
   installFuelBay(installTx, config, entity, {
     componentId: FUEL_BAY_ID,

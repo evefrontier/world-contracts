@@ -88,8 +88,7 @@ describe('power grid powers an inventory (localnet)', () => {
       componentId: GENERATOR_ID,
       maxOutputMw: OUTPUT,
       fuelType: ITEM,
-      impulseLimit: 100n * POWER_SCALE,
-      volatilityLimit: 1n,
+      fuels: [{ fuelType: ITEM, fuelFactor: IMPULSE }],
     })
     installFuelBay(installTx, config, installEntity, {
       componentId: FUEL_ID,

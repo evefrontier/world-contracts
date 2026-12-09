@@ -181,6 +181,7 @@ export {
   type FuelAmount,
   type FuelRule,
   fitsRequirement,
+  type GeneratorFuel,
   type GeneratorSnapshot,
   generatorStatus,
   type InstallFuelBayArgs,

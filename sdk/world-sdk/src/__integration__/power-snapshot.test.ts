@@ -86,10 +86,11 @@ describe('power snapshot (localnet)', () => {
       installGenerator(createTx, config, creation, {
         componentId,
         fuelType: componentId === MAIN ? HYDROGEN : CRUDE,
-        selectableFuelTypes: [HYDROGEN, CRUDE],
         maxOutputMw: 100n * POWER_SCALE,
-        impulseLimit: 100n * POWER_SCALE,
-        volatilityLimit: 1n,
+        fuels: [
+          { fuelType: HYDROGEN, fuelFactor: FUEL.impulse },
+          { fuelType: CRUDE, fuelFactor: FUEL.impulse },
+        ],
       })
     }
     for (const componentId of [HYDROGEN_BAY, CRUDE_BAY, EMPTY_BAY]) {
@@ -219,7 +220,10 @@ describe('power snapshot (localnet)', () => {
     )
     expect(generators.get(MAIN)).toMatchObject({
       fuelType: HYDROGEN,
-      selectableFuelTypes: [HYDROGEN, CRUDE],
+      fuels: [
+        { fuelType: HYDROGEN, fuelFactor: FUEL.impulse },
+        { fuelType: CRUDE, fuelFactor: FUEL.impulse },
+      ],
       online: true,
       status: parsePowerStatus(mainStatus[0]),
     })

@@ -247,8 +247,7 @@ function generator(componentId: bigint): SectionModule {
     componentId,
     maxOutputMw: 15n * POWER_SCALE,
     fuelType: 1n,
-    impulseLimit: 100n * POWER_SCALE,
-    volatilityLimit: 1n,
+    fuels: [{ fuelType: 1n, fuelFactor: IMPULSE }],
   }
 }
 

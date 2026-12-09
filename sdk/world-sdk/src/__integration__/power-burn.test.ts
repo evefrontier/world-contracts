@@ -89,8 +89,7 @@ describe('power grid fuel burn (localnet)', () => {
       name: 'generator',
       maxOutputMw: OUTPUT,
       fuelType: ITEM,
-      impulseLimit: 100n * POWER_SCALE,
-      volatilityLimit: 1n,
+      fuels: [{ fuelType: ITEM, fuelFactor: FUEL_IMPULSE }],
     })
     installFuelBay(createTx, config, creation, {
       componentId: FUEL_ID,

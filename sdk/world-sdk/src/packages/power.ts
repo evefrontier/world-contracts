@@ -112,19 +112,22 @@ export function uninstallPowerGrid(
   completeRequest(tx, config, entity, request)
 }
 
+/** A fuel a Generator can burn and its fuel factor. */
+export interface GeneratorFuel {
+  fuelType: bigint
+  /** MW per kg/s burned, at `POWER_SCALE`, above 0: burn = load ÷ factor. */
+  fuelFactor: bigint
+}
+
 export interface InstallGeneratorArgs {
   componentId: bigint
   name?: string | null
-  /** The one fuel type it burns. */
+  /** The fuel type it burns, one of `fuels`, until the owner switches it. */
   fuelType: bigint
-  /** Types the owner may switch to; empty (default) for a fixed-type Generator. */
-  selectableFuelTypes?: bigint[]
-  /** Rated output, MW at `POWER_SCALE`. */
+  /** Every fuel it can burn with its factor, from the game server: 1 to 100, no type twice. */
+  fuels: GeneratorFuel[]
+  /** Output while it burns, MW at `POWER_SCALE`; 0 supplies nothing. */
   maxOutputMw: bigint
-  /** Most impulse it can use, at `POWER_SCALE`. */
-  impulseLimit: bigint
-  /** Volatility that gives full rated output, at `POWER_SCALE`. */
-  volatilityLimit: bigint
   /** Start online; defaults to offline. */
   online?: boolean
 }
@@ -143,10 +146,15 @@ export function installGenerator(
       tx.pure.u64(args.componentId),
       tx.pure.option('string', args.name ?? null),
       tx.pure.u64(args.fuelType),
-      tx.pure.vector('u64', args.selectableFuelTypes ?? []),
+      tx.pure.vector(
+        'u64',
+        args.fuels.map((fuel) => fuel.fuelType),
+      ),
+      tx.pure.vector(
+        'u64',
+        args.fuels.map((fuel) => fuel.fuelFactor),
+      ),
       tx.pure.u64(args.maxOutputMw),
-      tx.pure.u64(args.impulseLimit),
-      tx.pure.u64(args.volatilityLimit),
       tx.pure.bool(args.online ?? false),
       tx.object.clock(),
     ],
@@ -553,7 +561,7 @@ export function setPowerGrid(
 }
 
 /**
- * Switch an offline Generator to burn `fuelType`, one of its selectable types.
+ * Switch an offline Generator to burn `fuelType`, one of its fuels.
  * It changes nothing until the Generator comes back online. Needs its permission (owner cap or policy).
  */
 export function setGeneratorFuelType(
@@ -992,10 +1000,12 @@ const ModuleViewBcs = bcs.struct('ModuleView', {
 const GeneratorViewBcs = bcs.struct('GeneratorView', {
   state: bcs.struct('GeneratorState', {
     fuel_type: bcs.u64(),
-    selectable_fuel_types: bcs.vector(bcs.u64()),
+    fuels: bcs.struct('VecMap', {
+      contents: bcs.vector(
+        bcs.struct('Entry', { key: bcs.u64(), value: bcs.u64() }),
+      ),
+    }),
     max_output_mw: bcs.u64(),
-    impulse_limit: bcs.u64(),
-    volatility_limit: bcs.u64(),
     online: bcs.bool(),
   }),
   status: PowerStatusBcs,
@@ -1046,13 +1056,12 @@ export interface ModuleSnapshot {
 /** An installed generator now: its state, its status and what it sends out now. */
 export interface GeneratorSnapshot {
   generatorId: bigint
+  /** The fuel type it burns. */
   fuelType: bigint
-  selectableFuelTypes: bigint[]
+  /** Every fuel it can burn with its factor. */
+  fuels: GeneratorFuel[]
+  /** Output while it burns, at `POWER_SCALE`. */
   maxOutputMw: bigint
-  /** At `POWER_SCALE`. */
-  impulseLimit: bigint
-  /** At `POWER_SCALE`. */
-  volatilityLimit: bigint
   online: boolean
   status: PowerStatus
   /** MW sent out now, plain. */
@@ -1098,12 +1107,11 @@ export function parseProjectedSnapshot(bytes: Uint8Array): ProjectedSnapshot {
     generators: snapshot.generators.contents.map(({ key, value }) => ({
       generatorId: BigInt(key),
       fuelType: BigInt(value.state.fuel_type),
-      selectableFuelTypes: value.state.selectable_fuel_types.map((t) =>
-        BigInt(t),
-      ),
+      fuels: value.state.fuels.contents.map((fuel) => ({
+        fuelType: BigInt(fuel.key),
+        fuelFactor: BigInt(fuel.value),
+      })),
       maxOutputMw: BigInt(value.state.max_output_mw),
-      impulseLimit: BigInt(value.state.impulse_limit),
-      volatilityLimit: BigInt(value.state.volatility_limit),
       online: value.state.online,
       status: toPowerStatus(value.status),
       outputMw: BigInt(value.output_mw),

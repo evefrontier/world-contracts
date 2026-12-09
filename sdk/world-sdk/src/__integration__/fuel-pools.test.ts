@@ -76,10 +76,11 @@ describe('fuel pools (localnet)', () => {
     installGenerator(createTx, config, creation, {
       componentId: EMERGENCY,
       fuelType: HYDROGEN,
-      selectableFuelTypes: [HYDROGEN, CRUDE],
       maxOutputMw: 20n * POWER_SCALE,
-      impulseLimit: 100n * POWER_SCALE,
-      volatilityLimit: 1n,
+      fuels: [
+        { fuelType: HYDROGEN, fuelFactor: FUEL.impulse },
+        { fuelType: CRUDE, fuelFactor: FUEL.impulse },
+      ],
     })
     for (const action of ['set_fuel_bay', 'set_generator_fuel_type']) {
       enableAdminAction(createTx, config, creation, action, [
