@@ -32,10 +32,10 @@ containment burden, volatility and thermal inefficiency. A bay locks to the type
 of its first deposit until it runs dry. A bay is online or offline; an offline
 bay keeps its fuel and feeds nothing.
 - **Pools**: the online bays of one fuel type form that type's pool.
-- **Generators** each list the fuels they can burn, each with a fuel factor, and
-burn one of them, set by the owner, from its pool. A generator never switches
-type by itself. The game server works out each generator's output (volatility,
-heat) and fuel factors and sends them; the chain uses them as given.
+- **Generators** each list the fuels they can burn, in priority order, with a
+fuel factor each. A generator burns its preferred fuel while it lasts, else the
+next listed one with fuel. The game server sends output and factors; the chain
+uses them as given.
 - **Modules** draw power from the generators. Each has one online or offline
 state. Leap runs on the capacitor; there are no fuel modules.
 
@@ -55,10 +55,8 @@ flowchart LR
 ```
 
 A pool's bays burn together, each in proportion to what it holds, so they all
-run dry at the same moment. A generator burns its share of the load divided by
-its fuel's factor; the stats stay in the bays for the game server, which blends
-them by amount (containment burden by max) to work out the factor. Pools run dry
-at different moments.
+run dry at the same moment. A generator burns its load ÷ its fuel's factor.
+Pools run dry at different moments.
 
 The owner sets each power module's **desired state**. It is always stored and
 never refused, even with no fuel. The grant is separate:
@@ -99,10 +97,9 @@ sequenceDiagram
     Grid-->>Owner: DrawChanged(Inventory, 10)
 
     Owner->>Grid: set_generator_fuel_type(Emergency, Crude)
-    Note over Grid: offline generator switches pool
+    Note over Grid: preferred fuel, then the next listed one when it runs dry
 
     Service->>Grid: admin_set_generator_output(gen, output, fuels, factors)
-    Note over Grid: settles, then burns at the new output and factors
 
     Service->>Grid: withdraw_fuel(type, bay?, warp cost)
     Note over Grid: one bay if given, else the pool. All or nothing: an abort means no warp
@@ -130,8 +127,7 @@ public fun online_requirement(module_id: u64, draw: u64, draw_kind: DrawKind): R
 - One `PowerGrid` per Creation, installed before any power component.
 - Fuel bays with one fuel type each, their own fuel and online state; per-type
 pools with proportional burn.
-- Generators burning one owner-chosen type each, at the output and per-fuel
-factors the game server sends.
+- Generators burning one fuel type at a time, at the output and factors the game server sends.
 - Power modules (Firm, Elastic).
 - Warp (and later jump) fuel as one all-or-nothing withdrawal from one pool.
 - Power On/Off. Switching needs only the permission; a Creation keeps running
@@ -171,7 +167,7 @@ public struct Fuel has copy, drop, store {
     fuel_type: Option<u64>,             // None while empty
     quantity: u64,                      // in stored state: as of last_settled_ms, not live
     impulse: u64,
-    containment_burden: u64,            // stored for the game server, not used in burn
+    containment_burden: u64,            // stored, not used in burn
     volatility: u64,
     thermal_inefficiency: u64,          // stored for siphon and off-chain heat
     unit_volume: u64,                   // m³ per kg (1 / density), blended by mass
@@ -190,9 +186,9 @@ public enum DrawKind has copy, drop, store { Firm, Elastic }
 
 ```move
 public struct GeneratorState has copy, drop, store {
-    fuel_type: u64,              // the one it burns, one of `fuels`; owner-set
-    fuels: VecMap<u64, u64>,     // fuel type -> fuel factor at SCALE; 1 to 100
-    max_output_mw: u64,          // at SCALE, so fractional MW fits; 0 supplies nothing
+    fuel_type: u64,                     // preferred, one of `fuels`
+    fuels: VecMap<u64, u64>,            // fuel type -> factor at SCALE, priority order
+    max_output_mw: u64,                 // at SCALE, so fractional MW fits
     online: bool,
 }
 ```
@@ -229,6 +225,5 @@ priority order and skipping any that no longer fit.
 
 **Harder / deferred:** stored state lags until the next mutating action. One  
 Firm module that doesn't fit turns every power module off unless the owner adds  
-the pre-filter. A generator never moves to another pool by itself; the owner  
-switches it.
+the pre-filter. A generator moves to its next listed fuel by itself.
 

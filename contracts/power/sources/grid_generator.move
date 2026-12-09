@@ -218,8 +218,8 @@ public fun set_generator(
     req.enqueue(frame);
 }
 
-/// Switch an offline Generator to burn `fuel_type`, one of its fuels. It
-/// changes nothing until the Generator comes back online.
+/// Set an offline Generator's preferred fuel to `fuel_type`, one of its fuels:
+/// it burns that while its pool has fuel, then falls back in list order.
 public fun set_generator_fuel_type(
     entity: &mut Entity,
     req: &mut Request,
