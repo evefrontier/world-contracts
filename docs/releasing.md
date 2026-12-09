@@ -72,6 +72,10 @@ Each GitHub environment holds its own keys and rules:
 | `suins` | `smart-contract-services`, not the person who started it | `main` |
 | `npm` | `smart-contract-services`, not the person who started it | `v*.*.*` tags |
 
+Deploy transactions are signed by a per-environment AWS KMS key, reached through GitHub OIDC; the
+key never leaves KMS. Without KMS settings, the workflows sign with the environment's private-key
+secret.
+
 After the deploy, the workflow opens a **`deploy(<env>): <image_tag>`** PR into `main` with the
 updated `contracts/*/Published.toml` and `deployments/<env>/world.json`. Review and merge it: those
 files are the record of what is on chain, and the next upgrade and the SDK presets read them.
@@ -84,34 +88,3 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
   then `live`, approving each → merge each records PR.
 - **Currency:** same, with **Deploy Currency**. Its `mode` defaults to `deploy`; use `upgrade` for an
   existing currency package.
-
-### First deploy to an environment
-
-`upgrade` needs the environment in each `contracts/*/Published.toml`; today only `dev` is recorded,
-so the first v1 deploy to `test`, `uat`, `ptu` or `live` must use `mode: deploy`, `version: 1`.
-
-`deploy` checks that `deployments/<env>/world.json` has an MVR `appCap` for every world package.
-`ptu` has none yet; `test`, `uat` and `live` lack them for `creation`, `variant`, `power`, `generic_module` and
-`killmail`. Before the first deploy, register each missing one (once, by hand, with the
-`@evefrontier` mainnet key active) and merge the updated `world.json` into `main`:
-
-```bash
-./scripts/mvr.sh bootstrap-appcap <env> <pkg>
-```
-
-If the AppCap already exists, record it with `./scripts/mvr.sh set-appcap <env> <pkg> <appCapId>`.
-
-## Other workflows
-
-- **Pull Request Validation** ([`pr.yml`](../.github/workflows/pr.yml)) runs on every PR into `main`.
-- **Publish SDK** ([`publish-sdk.yml`](../.github/workflows/publish-sdk.yml)) publishes the SDK to
-  npm on `vX.Y.Z` tags; see [Publishing the SDK](#publishing-the-sdk).
-- **Publish Integration Image** ([`publish-integration-image.yml`](../.github/workflows/publish-integration-image.yml))
-  rebuilds the integration image when its Dockerfile, entrypoints, genesis files or `.nvmrc` change
-  on `main`, or on demand.
-
-## History
-
-Until the v1 release (#316) work landed on a `dev` branch and was merged to `main` in batches.
-`dev` is frozen; its last commit is tagged `dev-final`. The v0 `world::` model's final state on
-`main` is tagged `v0`.

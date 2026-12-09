@@ -46,6 +46,11 @@ jobs:
       contents: write
       packages: read
       pull-requests: write
+      id-token: write
+    # Role and key ARNs are secrets so public logs mask them; `if:` cannot
+    # read secrets, so KMS_ENABLED carries the on/off check.
+    env:
+      KMS_ENABLED: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,12 +80,22 @@ jobs:
       - name: Pull pinned image
         run: docker pull "${{ steps.cfg.outputs.image }}"
 
+      # KMS signing: set secrets AWS_DEPLOY_ROLE_ARN and SUI_DEPLOYER_KMS_KEY_ID and
+      # var AWS_REGION on the environment. The KMS key takes precedence over the private-key secret.
+      - name: Configure AWS credentials
+        if: env.KMS_ENABLED == 'true'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
       - name: Deploy / upgrade on-chain (+ MVR)
         env:
-          # On testnet the deployer also holds the AppCaps, so one key signs both
-          # the target-network steps and mainnet set_network.
+          # The deployer also holds the AppCaps, so one key signs both the
+          # target-network steps and mainnet set_network.
           DEPLOYER_KEY: ${{ secrets.SUI_DEPLOYER_KEY }}
-          APPCAP_KEY: ${{ secrets.SUI_APPCAP_KEY }}
+          DEPLOYER_KMS_KEY_ID: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' && secrets.SUI_DEPLOYER_KMS_KEY_ID || '' }}
           TARGET_ENV: ${{ inputs.env }}
           MODE: ${{ inputs.mode }}
           VERSION: ${{ inputs.version }}
@@ -96,7 +111,9 @@ jobs:
           fi
           docker create --name "$CONTAINER" \
             -e CI=true \
-            -e DEPLOYER_KEY -e APPCAP_KEY \
+            -e DEPLOYER_KEY \
+            -e DEPLOYER_KMS_KEY_ID \
+            -e AWS_REGION -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
             -e TARGET_ENV -e MODE -e VERSION -e NET \
             -e ADMIN_ADDRESSES -e SPONSOR_ADDRESSES \
             -e COMMIT="${{ github.sha }}" \
