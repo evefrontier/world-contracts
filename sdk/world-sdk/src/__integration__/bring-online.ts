@@ -33,6 +33,9 @@ const GENERATOR_ID = 0x71n
 /** The fuel bay `installInventoryPower` installs. */
 export const FUEL_BAY_ID = 0x72n
 
+/** Fuel factor of the generator `installInventoryPower` installs. */
+const GENERATOR_FUEL_FACTOR = 90n * POWER_SCALE
+
 /** Stats of the fuel `installInventoryPower` registers, less the tenant. */
 export const INVENTORY_FUEL = {
   fuelType: 7n,
@@ -61,7 +64,7 @@ export async function installInventoryPower(
     fuels: [
       {
         fuelType: INVENTORY_FUEL.fuelType,
-        fuelFactor: INVENTORY_FUEL.impulse,
+        fuelFactor: GENERATOR_FUEL_FACTOR,
       },
     ],
   })

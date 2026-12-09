@@ -44,6 +44,8 @@ const EMERGENCY = 0xf3n
 const UNITS = 100n
 const SIPHONED_KG = 40n
 
+// The generator's fuel factor, as the game server sends it: MW per kg/s burned.
+const FUEL_FACTOR = 90n * POWER_SCALE
 const FUEL = {
   impulse: 90n * POWER_SCALE,
   containmentBurden: 14n * POWER_SCALE,
@@ -78,8 +80,8 @@ describe('fuel pools (localnet)', () => {
       fuelType: HYDROGEN,
       maxOutputMw: 20n * POWER_SCALE,
       fuels: [
-        { fuelType: HYDROGEN, fuelFactor: FUEL.impulse },
-        { fuelType: CRUDE, fuelFactor: FUEL.impulse },
+        { fuelType: HYDROGEN, fuelFactor: FUEL_FACTOR },
+        { fuelType: CRUDE, fuelFactor: FUEL_FACTOR },
       ],
     })
     for (const action of ['set_fuel_bay', 'set_generator_fuel_type']) {

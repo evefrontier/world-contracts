@@ -60,6 +60,8 @@ const MODULES: Record<string, [bigint, bigint, DrawKind, boolean]> = {
 }
 
 const UNITS = 100n
+// The generator's fuel factor, as the game server sends it: MW per kg/s burned.
+const FUEL_FACTOR = 90n * POWER_SCALE
 const FUEL = {
   impulse: 90n * POWER_SCALE,
   containmentBurden: 14n * POWER_SCALE,
@@ -88,8 +90,8 @@ describe('power snapshot (localnet)', () => {
         fuelType: componentId === MAIN ? HYDROGEN : CRUDE,
         maxOutputMw: 100n * POWER_SCALE,
         fuels: [
-          { fuelType: HYDROGEN, fuelFactor: FUEL.impulse },
-          { fuelType: CRUDE, fuelFactor: FUEL.impulse },
+          { fuelType: HYDROGEN, fuelFactor: FUEL_FACTOR },
+          { fuelType: CRUDE, fuelFactor: FUEL_FACTOR },
         ],
       })
     }
@@ -221,8 +223,8 @@ describe('power snapshot (localnet)', () => {
     expect(generators.get(MAIN)).toMatchObject({
       fuelType: HYDROGEN,
       fuels: [
-        { fuelType: HYDROGEN, fuelFactor: FUEL.impulse },
-        { fuelType: CRUDE, fuelFactor: FUEL.impulse },
+        { fuelType: HYDROGEN, fuelFactor: FUEL_FACTOR },
+        { fuelType: CRUDE, fuelFactor: FUEL_FACTOR },
       ],
       online: true,
       status: parsePowerStatus(mainStatus[0]),
