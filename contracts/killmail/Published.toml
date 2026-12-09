@@ -11,6 +11,15 @@ toolchain-version = "1.78.0"
 build-config = { flavor = "sui", edition = "2024" }
 upgrade-capability = "0xbef07b48af729cf345bdca9016295b1a51539f41f5f4d6735464745c8d2e1ed8"
 
+[published.ptu]
+chain-id = "4c78adac"
+published-at = "0xb73210da8aeeb9af73fa0e356c53014d797e287c76a0f126301e8adf4410694a"
+original-id = "0xb73210da8aeeb9af73fa0e356c53014d797e287c76a0f126301e8adf4410694a"
+version = 1
+toolchain-version = "1.78.0"
+build-config = { flavor = "sui", edition = "2024" }
+upgrade-capability = "0xc786d85d336414a76d128fec37fbbdcaa9909b9f3592d5e7a3e63a3247ae3748"
+
 [published.test]
 chain-id = "4c78adac"
 published-at = "0xb8a9d6955c37c8ced7c56b5f2d163f4cca44f0a0af83d3aa7eb1b8d57de4c3e1"
