@@ -15,6 +15,7 @@ use power::{
         install_module_in_state,
         owner,
         power_up,
+        projected,
         set_generator,
         setup_entity,
     },
@@ -138,16 +139,28 @@ fun offline_generator_supplies_new_output_when_online() {
     scenario.end();
 }
 
-#[test, expected_failure(abort_code = grid_generator::EZeroOutput)]
-fun zero_output_aborts() {
+/// Set to 0, the Generator supplies nothing and its pool stops burning; the grid
+/// stays on while no Firm load needs it.
+#[test]
+fun zero_output_supplies_nothing() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
-    let clock = clock::create_for_testing(scenario.ctx());
+    let mut clock = clock::create_for_testing(scenario.ctx());
     let entity_id = powered(&mut scenario, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, elastic_power(DRAW), true, &clock);
 
     admin_set_generator_output(&mut scenario, admin(), entity_id, 0, 0, &clock);
 
-    abort
+    let (stored, capacity, on) = grid_view(&mut scenario, entity_id);
+    assert!(stored == 0 && capacity == 0 && on);
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == 0);
+    let (before, _, _, _) = projected(&mut scenario, entity_id, &clock);
+    clock.increment_for_testing(60_000);
+    let (after, _, _, _) = projected(&mut scenario, entity_id, &clock);
+    assert!(after == before);
+
+    clock.destroy_for_testing();
+    scenario.end();
 }
 
 #[test, expected_failure(abort_code = core::admin_service::EUnauthorizedAdmin)]

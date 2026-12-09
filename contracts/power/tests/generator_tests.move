@@ -341,16 +341,29 @@ fun install_past_max_generators_aborts() {
     abort
 }
 
-#[test, expected_failure(abort_code = grid_generator::EZeroOutput)]
-fun install_zero_output_aborts() {
+/// A Generator installed at 0 output connects and supplies nothing.
+#[test]
+fun install_zero_output_supplies_nothing() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
+    let entity_id = setup_entity(
+        &mut scenario,
+        vector[0, OUTPUT_B],
+        vector[IMPULSE_LIMIT, IMPULSE_LIMIT],
+        &clock,
+    );
+    power(&mut scenario, entity_id, true, &clock);
+    set_generator(&mut scenario, entity_id, 0, true, &clock);
+    set_generator(&mut scenario, entity_id, 1, true, &clock);
 
-    install_generator(&mut scenario, entity_id, EMERGENCY, HYDROGEN, vector[], 0, 1, 1, &clock);
+    let (online, output) = generator_flags(&mut scenario, entity_id, 0);
+    assert!(online && output == 0);
+    let (_, capacity, _, _) = grid_scenario::projected(&mut scenario, entity_id, &clock);
+    assert!(capacity == OUTPUT_B);
 
-    abort
+    clock.destroy_for_testing();
+    scenario.end();
 }
 
 #[test, expected_failure(abort_code = grid_generator::EZeroImpulseLimit)]

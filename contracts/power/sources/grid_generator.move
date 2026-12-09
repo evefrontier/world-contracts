@@ -17,8 +17,6 @@ use sui::{bcs, clock::Clock, event};
 
 // === Errors ===
 
-#[error(code = 0)]
-const EZeroOutput: vector<u8> = b"Generator rated output must be greater than zero";
 #[error(code = 1)]
 const EGeneratorNotConnected: vector<u8> = b"Generator is not connected to this power grid";
 #[error(code = 2)]
@@ -92,7 +90,8 @@ public struct GeneratorFuelTypeChanged has copy, drop {
 
 /// Install a Generator burning `fuel_type` and add it to the grid, `online` or offline.
 /// `selectable_fuel_types` is empty for a fixed-type Generator, else lists the
-/// types the owner may switch to, `fuel_type` among them. Limits at `SCALE`.
+/// types the owner may switch to, `fuel_type` among them. Output and limits at
+/// `SCALE`; an output of 0 supplies nothing.
 /// Admin-gated.
 public fun install(
     entity: &mut Entity,
@@ -107,7 +106,6 @@ public fun install(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    assert!(max_output_mw > 0, EZeroOutput);
     assert!(impulse_limit > 0, EZeroImpulseLimit);
     assert!(volatility_limit > 0, EZeroVolatilityLimit);
     assert!(
@@ -248,11 +246,11 @@ public fun set_generator_fuel_type(
     req.enqueue(frame);
 }
 
-/// Change a connected Generator's rated output, online or offline. Settles
-/// first, so burn up to now uses the old output, then regrants: like switching
-/// a Generator offline, a drop below the desired Firm load trips the grid unless
-/// the action also holds a `fits_requirement`. The request needs an
-/// `admin_set_generator_output_requirement`, and the frame then requires the admin.
+/// Change a connected Generator's rated output, online or offline; 0 supplies
+/// nothing. Settles first, so burn up to now uses the old output, then regrants:
+/// like switching a Generator offline, a drop below the desired Firm load trips
+/// the grid unless the action also holds a `fits_requirement`. The request needs
+/// an `admin_set_generator_output_requirement`, and the frame then requires the admin.
 public fun admin_set_generator_output(
     entity: &mut Entity,
     req: &mut Request,
@@ -260,7 +258,6 @@ public fun admin_set_generator_output(
     max_output_mw: u64,
     clock: &Clock,
 ) {
-    assert!(max_output_mw > 0, EZeroOutput);
     let entity_id = entity.id();
     let entity_key = entity.key();
     let (_requirement, mut frame, grid) = power_grid::take_grid(
