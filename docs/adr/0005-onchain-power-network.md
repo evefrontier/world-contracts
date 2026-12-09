@@ -105,7 +105,7 @@ sequenceDiagram
     Note over Grid: settles, then burns at the new output and factors
 
     Service->>Grid: withdraw_fuel(type, bay?, warp cost)
-    Note over Grid: one bay if given, else the pool; all or nothing, abort means no warp
+    Note over Grid: one bay if given, else the pool. All or nothing: an abort means no warp
 
     Admin->>Grid: siphon(bay, quantity)
     Note over Grid: FuelSiphoned carries the stack's values
