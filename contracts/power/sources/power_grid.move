@@ -881,8 +881,8 @@ public fun capacity_mw(grid: &PowerGrid): u64 {
     grid.capacity_of(&grid.bays)
 }
 
-/// What a Generator sends out as of the last settle, MW at `SCALE`: its rated output
-/// scaled by its pool's volatility, or 0 while offline or its pool is empty. See
+/// What a Generator sends out as of the last settle, MW at `SCALE`: its
+/// `max_output_mw`, or 0 while offline or its fuel type's pool is empty. See
 /// `projected_output_mw` for now.
 public fun output_mw(grid: &PowerGrid, state: &GeneratorState): u64 {
     output_from(&pools_of(&grid.bays), state)
@@ -1533,8 +1533,8 @@ fun generator_status_of(
     on: bool,
 ): PowerStatus {
     if (!state.online) return PowerStatus::Off;
-    if (active_factor(pools, state).is_none()) {
-        return if (holds_offline(offline_held, state)) PowerStatus::BaysOffline
+    if (!pools.contains(&state.fuel_type)) {
+        return if (offline_held.contains(&state.fuel_type)) PowerStatus::BaysOffline
         else PowerStatus::NoFuel
     };
     if (!on) PowerStatus::GridOff else PowerStatus::Online
@@ -1579,18 +1579,13 @@ fun fuel_short(
         let (_, state) = grid.generators.get_entry_by_idx(i);
         if (state.online) {
             any_online = true;
-            if (active_factor(pools, state).is_some()) supplied = true
-            else if (holds_offline(offline_held, state)) offline = true;
+            if (pools.contains(&state.fuel_type)) supplied = true
+            else if (offline_held.contains(&state.fuel_type)) offline = true;
         };
     });
     if (!any_online || supplied) option::none()
     else if (offline) option::some(PowerStatus::BaysOffline)
     else option::some(PowerStatus::NoFuel)
-}
-
-/// Whether an offline bay holds the Generator's fuel type.
-fun holds_offline(offline_held: &vector<u64>, state: &GeneratorState): bool {
-    offline_held.contains(&state.fuel_type)
 }
 
 /// Fuel types held by an offline bay, each once. One pass over the bays.
@@ -1820,16 +1815,8 @@ fun effective_capacity_of(grid: &PowerGrid, bays: &VecMap<u64, FuelBayState>): u
 /// `max_output_mw` as the game server sent it, which already includes volatility
 /// and heat, or 0 while offline or its fuel type's pool is empty.
 fun output_from(pools: &VecMap<u64, Fuel>, state: &GeneratorState): u64 {
-    if (!state.online || active_factor(pools, state).is_none()) return 0;
+    if (!state.online || !pools.contains(&state.fuel_type)) return 0;
     state.max_output_mw
-}
-
-/// The factor of the fuel a Generator burns with `pools` from `pools_of`: its
-/// `fuel_type`'s, or `None` while that pool is empty. It never moves to another
-/// fuel by itself.
-fun active_factor(pools: &VecMap<u64, Fuel>, state: &GeneratorState): Option<u64> {
-    if (!pools.contains(&state.fuel_type)) return option::none();
-    option::some(state.fuels[&state.fuel_type])
 }
 
 /// Quantity-weighted blend of the online bays holding `fuel_type`, or of every
