@@ -138,6 +138,39 @@ jobs:
         if: always()
         run: docker rm -f "deploy-${{ github.run_id }}-${{ github.run_attempt }}" 2>/dev/null || true
 
+      # wallet-core embeds each tier's package ids, type origins and
+      # ObjectRegistry id; tell it to regenerate them and open a PR. Its
+      # workflow decides whether anything changed, so this runs for every env.
+      # Optional: without the App the step is skipped and the deploy is
+      # unaffected (wallet-core's daily run catches up).
+      - name: Mint wallet-core dispatch token
+        id: wallet-core-token
+        if: vars.WALLET_CORE_DISPATCH_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.WALLET_CORE_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.WALLET_CORE_DISPATCH_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: wallet-core
+          # repository_dispatch requires contents: write on the target repo.
+          permission-contents: write
+
+      - name: Ask wallet-core to refresh its MVR cache
+        if: steps.wallet-core-token.outputs.token != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.wallet-core-token.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          TARGET_ENV: ${{ inputs.env }}
+          MODE: ${{ inputs.mode }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          gh api --method POST "repos/$OWNER/wallet-core/dispatches" \
+            -f event_type=world-deployed \
+            -f "client_payload[env]=$TARGET_ENV" \
+            -f "client_payload[mode]=$MODE" \
+            -f "client_payload[image_tag]=$IMAGE_TAG"
+
       # A PR opened with GITHUB_TOKEN starts no workflows, so the required
       # checks would never report. Open it as the records GitHub App instead.
       - name: Mint records PR token
