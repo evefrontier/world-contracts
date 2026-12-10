@@ -1434,6 +1434,56 @@ public fun admin_set_power_spec(
     ts::return_shared(entity);
 }
 
+/// ADMIN sets many modules' power specs in one request through the admin action.
+public fun admin_set_power_specs(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    module_ids: vector<u64>,
+    power_reqs: vector<u64>,
+    draw_kinds: vector<DrawKind>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = entity.interact(string::utf8(SET_POWER_SPEC), scenario.ctx());
+    grid_load::admin_set_power_specs(
+        &mut entity,
+        &mut req,
+        module_ids,
+        power_reqs,
+        draw_kinds,
+        clock,
+    );
+    close_admin(&mut entity, req, &acl, scenario.ctx());
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// ADMIN sets many Generators' rated outputs in one request; `indexes` as for `generator_id`.
+public fun admin_set_generator_outputs(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    indexes: vector<u64>,
+    max_outputs: vector<u64>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = entity.interact(string::utf8(SET_GENERATOR_OUTPUT), scenario.ctx());
+    grid_generator::admin_set_generator_outputs(
+        &mut entity,
+        &mut req,
+        indexes.map!(|i| generator_id(i)),
+        max_outputs,
+        clock,
+    );
+    close_admin(&mut entity, req, &acl, scenario.ctx());
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
 /// ADMIN sets `module_id`'s power spec through the action with the overload pre-filter.
 public fun admin_set_power_spec_fitted(
     scenario: &mut ts::Scenario,

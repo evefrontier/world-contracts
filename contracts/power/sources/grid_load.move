@@ -274,6 +274,43 @@ public fun admin_set_power_spec(
     req.enqueue(frame);
 }
 
+/// `admin_set_power_spec` for many modules in one request, under the same
+/// action: `power_reqs[i]` and `draw_kinds[i]` go to `module_ids[i]`. The grid
+/// settles and regrants once.
+public fun admin_set_power_specs(
+    entity: &mut Entity,
+    req: &mut Request,
+    module_ids: vector<u64>,
+    power_reqs: vector<u64>,
+    draw_kinds: vector<DrawKind>,
+    clock: &Clock,
+) {
+    assert!(!module_ids.is_empty(), ENoModules);
+    let entity_id = entity.id();
+    let entity_key = entity.key();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_power_spec_permit(),
+    );
+    grid.settle(clock);
+    grid.set_modules_power(&module_ids, &power_reqs, &draw_kinds);
+    grid.regrant(entity_id);
+    module_ids
+        .length()
+        .do!(
+            |i| event::emit(PowerSpecChanged {
+                entity_id,
+                entity_key,
+                module_id: module_ids[i],
+                power_req: power_reqs[i],
+                draw_kind: draw_kinds[i],
+            }),
+        );
+    frame.require(admin_service::admin_requirement());
+    req.enqueue(frame);
+}
+
 /// Abort unless the module in the next `OnlineRequirement` holds a grant of the
 /// required draw kind and size. A module that needs no power passes while it
 /// is desired online and the grid is on, fuel or not. Settles first, so a grid

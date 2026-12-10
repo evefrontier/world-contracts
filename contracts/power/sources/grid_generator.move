@@ -43,6 +43,8 @@ const ESameFuelType: vector<u8> = b"Generator already burns this fuel type";
 const EGeneratorOnline: vector<u8> = b"Switch the Generator offline before changing its fuel type";
 #[error(code = 13)]
 const ETooManyGenerators: vector<u8> = b"Power grid has reached its maximum installed generators";
+#[error(code = 14)]
+const ENoGenerators: vector<u8> = b"No Generators to set";
 
 // === Structs ===
 
@@ -273,6 +275,42 @@ public fun admin_set_generator_output(
     grid.set_generator_max_output(generator_id, max_output_mw);
     grid.regrant(entity_id);
     event::emit(GeneratorOutputChanged { entity_id, entity_key, generator_id, max_output_mw });
+    frame.require(admin_service::admin_requirement());
+    req.enqueue(frame);
+}
+
+/// `admin_set_generator_output` for many Generators in one request, under the
+/// same action: `max_outputs[i]` goes to `generator_ids[i]`. The grid settles
+/// and regrants once.
+public fun admin_set_generator_outputs(
+    entity: &mut Entity,
+    req: &mut Request,
+    generator_ids: vector<u64>,
+    max_outputs: vector<u64>,
+    clock: &Clock,
+) {
+    assert!(!generator_ids.is_empty(), ENoGenerators);
+    max_outputs.do_ref!(|max_output_mw| assert!(*max_output_mw > 0, EZeroOutput));
+    let entity_id = entity.id();
+    let entity_key = entity.key();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_generator_output_permit(),
+    );
+    grid.settle(clock);
+    grid.set_generators_max_output(&generator_ids, &max_outputs);
+    grid.regrant(entity_id);
+    generator_ids
+        .length()
+        .do!(
+            |i| event::emit(GeneratorOutputChanged {
+                entity_id,
+                entity_key,
+                generator_id: generator_ids[i],
+                max_output_mw: max_outputs[i],
+            }),
+        );
     frame.require(admin_service::admin_requirement());
     req.enqueue(frame);
 }
