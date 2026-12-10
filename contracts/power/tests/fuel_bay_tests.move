@@ -62,8 +62,10 @@ const MOD_A: u64 = 401;
 const OUTPUT: u64 = 15_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;
-/// Impulse limit 100, above the test fuel's impulse, so it never caps.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
+const FUEL_FACTOR: u64 = 90_000_000_000;
+/// Blended impulse of the overview's two fuels: (1000 × 25 + 500 × 90) ÷ 1500.
+const BLEND_FACTOR: u64 = 46_666_666_666;
 const GATED_DEPOSIT: vector<u8> = b"gated_deposit";
 const OTHER_TYPE: u64 = 8;
 const BANNED_TYPE: u64 = 9;
@@ -74,7 +76,7 @@ const BAY_B_CAPACITY: u64 = 2_000;
 
 /// One online Generator of `OUTPUT`, grid on, `MOD_A` desired and drawing `DRAW`.
 fun loaded(scenario: &mut ts::Scenario, clock: &Clock): ID {
-    let entity_id = setup_entity(scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], clock);
+    let entity_id = setup_entity(scenario, vector[OUTPUT], vector[FUEL_FACTOR], clock);
     power_up(scenario, entity_id, 1, clock);
     install_module(scenario, entity_id, MOD_A, firm_power(DRAW), clock);
     set_desired(scenario, entity_id, MOD_A, true, clock);
@@ -82,10 +84,10 @@ fun loaded(scenario: &mut ts::Scenario, clock: &Clock): ID {
 }
 
 /// The overview's blend: fuel A (1000 units) and fuel B (500 units) loaded into
-/// `FUEL_B`, the only bay, online. A 10 MW Generator at reduction 10 sends out
-/// 10 MW to `MOD_A`.
+/// `FUEL_B`, the only bay, online. A 10 MW Generator at the blend's factor
+/// 46.666666666, as the game server would send it, sends out 10 MW to `MOD_A`.
 fun overview_blend(scenario: &mut ts::Scenario, clock: &Clock): ID {
-    let entity_id = setup_entity(scenario, vector[DRAW], vector[IMPULSE_LIMIT], clock);
+    let entity_id = setup_entity(scenario, vector[DRAW], vector[BLEND_FACTOR], clock);
     uninstall_fuel(scenario, entity_id, fuel_bay_id(), clock);
     install_fuel(scenario, entity_id, FUEL_B, BAY_B_CAPACITY, clock);
     deposit_fuel_into(
@@ -1517,9 +1519,9 @@ fun assert_power_grid_rejects_fuel_already_burned() {
     abort
 }
 
-/// impulse 90, 120 MW of 150 MW. Gen A (100 MW, limit 100) serves 80 MW at
-/// impulse 90; Gen B (50 MW, limit 30) serves 40 MW at impulse 30. 888_888_889 +
-/// 1_333_333_334 per second at `SCALE`, each rounded up.
+/// 120 MW of 150 MW. Gen A (100 MW, factor 90) serves 80 MW; Gen B (50 MW,
+/// factor 30) serves 40 MW. 888_888_889 + 1_333_333_334 per second at `SCALE`,
+/// each rounded up.
 #[test]
 fun each_generator_burns_its_share() {
     let mut scenario = ts::begin(admin());
@@ -1528,7 +1530,7 @@ fun each_generator_burns_its_share() {
     let entity_id = setup_entity(
         &mut scenario,
         vector[mw(100), mw(50)],
-        vector[100_000_000_000, 30_000_000_000],
+        vector[90_000_000_000, 30_000_000_000],
         &clock,
     );
     power_up(&mut scenario, entity_id, 2, &clock);
@@ -1576,7 +1578,7 @@ fun idle_grid_burns_nothing() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let mut clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
     power_up(&mut scenario, entity_id, 1, &clock);
     install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
 
@@ -1597,7 +1599,7 @@ fun set_fuel_bay_by_non_owner_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
 
     grid_scenario::as_stranger!(
         &mut scenario,
@@ -1615,7 +1617,7 @@ fun deposit_by_non_owner_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], &clock);
+    let entity_id = setup_entity(&mut scenario, vector[OUTPUT], vector[FUEL_FACTOR], &clock);
 
     let variant_id = grid_scenario::fuel_variant(
         &mut scenario,

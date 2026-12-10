@@ -6,15 +6,19 @@ use power::{
     grid_generator::{Self, GeneratorOutputChanged},
     grid_scenario::{
         admin,
+        admin_set_generator_fuels,
         admin_set_generator_output,
         draw,
         elastic_power,
         enable_set_generator_output,
         firm_power,
+        fuel_factor,
+        fuel_type,
         generator_id,
         install_module_in_state,
         owner,
         power_up,
+        projected,
         set_generator,
         setup_entity,
     },
@@ -25,8 +29,8 @@ use sui::{clock::{Self, Clock}, event, test_scenario as ts};
 const MOD_A: u64 = 501;
 /// 15 MW at `SCALE`.
 const OUTPUT: u64 = 15_000_000_000;
-/// Impulse limit 100, above the test fuel's impulse, so it never caps.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;
 /// 20 MW at `SCALE`.
@@ -38,7 +42,7 @@ const TOO_LOW: u64 = 5_000_000_000;
 
 /// Grid on, one online Generator of `OUTPUT`, the set-output admin action enabled.
 fun powered(scenario: &mut ts::Scenario, clock: &Clock): ID {
-    let entity_id = setup_entity(scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], clock);
+    let entity_id = setup_entity(scenario, vector[OUTPUT], vector[FUEL_FACTOR], clock);
     power_up(scenario, entity_id, 1, clock);
     enable_set_generator_output(scenario, entity_id);
     entity_id
@@ -71,6 +75,10 @@ fun raise_output_while_online() {
     assert!(changed.length() == 1);
     let (changed_id, _, generator, max_output) = changed[0].generator_output_changed_fields();
     assert!(changed_id == entity_id && generator == generator_id(0) && max_output == RAISED);
+    let set = event::events_by_type<grid_generator::GeneratorFuelsSet>();
+    let (_, set_generator, types, factors) = set[set.length() - 1].generator_fuels_set_fields();
+    assert!(set_generator == generator_id(0));
+    assert!(types == vector[fuel_type()] && factors == vector[fuel_factor()]);
     let (stored, capacity, on) = grid_view(&mut scenario, entity_id);
     assert!(stored == RAISED && capacity == RAISED && on);
     assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == RAISED);
@@ -138,14 +146,104 @@ fun offline_generator_supplies_new_output_when_online() {
     scenario.end();
 }
 
-#[test, expected_failure(abort_code = grid_generator::EZeroOutput)]
-fun zero_output_aborts() {
+/// Set to 0, the Generator supplies nothing and its pool stops burning; the grid
+/// stays on while no Firm load needs it.
+#[test]
+fun zero_output_supplies_nothing() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, elastic_power(DRAW), true, &clock);
+
+    admin_set_generator_output(&mut scenario, admin(), entity_id, 0, 0, &clock);
+
+    let (stored, capacity, on) = grid_view(&mut scenario, entity_id);
+    assert!(stored == 0 && capacity == 0 && on);
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == 0);
+    let (before, _, _, _) = projected(&mut scenario, entity_id, &clock);
+    clock.increment_for_testing(60_000);
+    let (after, _, _, _) = projected(&mut scenario, entity_id, &clock);
+    assert!(after == before);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// Doubling the fuel factor halves the burn from then on; burn up to the
+/// update used the old factor.
+#[test]
+fun higher_fuel_factor_burns_less() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module_in_state(&mut scenario, entity_id, MOD_A, firm_power(DRAW), true, &clock);
+    let (start, _, _, _) = projected(&mut scenario, entity_id, &clock);
+    clock.increment_for_testing(1_000);
+    let (after_first, _, _, _) = projected(&mut scenario, entity_id, &clock);
+    let first = start - after_first;
+
+    admin_set_generator_fuels(
+        &mut scenario,
+        admin(),
+        entity_id,
+        0,
+        OUTPUT,
+        vector[fuel_type()],
+        vector[2 * fuel_factor()],
+        &clock,
+    );
+    let (stored_left, _, _, _) = projected(&mut scenario, entity_id, &clock);
+    assert!(stored_left == after_first);
+    clock.increment_for_testing(1_000);
+    let (after_second, _, _, _) = projected(&mut scenario, entity_id, &clock);
+    assert!(after_first - after_second == first.div_ceil(2));
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// The update checks the fuels as install does.
+#[test, expected_failure(abort_code = grid_generator::EZeroFuelFactor)]
+fun set_zero_fuel_factor_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = powered(&mut scenario, &clock);
 
-    admin_set_generator_output(&mut scenario, admin(), entity_id, 0, 0, &clock);
+    admin_set_generator_fuels(
+        &mut scenario,
+        admin(),
+        entity_id,
+        0,
+        OUTPUT,
+        vector[fuel_type()],
+        vector[0],
+        &clock,
+    );
+
+    abort
+}
+
+/// The update must keep the fuel the Generator burns, so the owner's choice stands.
+#[test, expected_failure(abort_code = grid_generator::EFuelTypeNotSelectable)]
+fun set_fuels_without_burning_type_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+
+    admin_set_generator_fuels(
+        &mut scenario,
+        admin(),
+        entity_id,
+        0,
+        OUTPUT,
+        vector[fuel_type() + 1],
+        vector[fuel_factor()],
+        &clock,
+    );
 
     abort
 }

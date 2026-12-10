@@ -453,15 +453,14 @@ fun power_inventory(scenario: &mut ts::Scenario, entity_id: ID, owner: address) 
     let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
     let acl = take_acl(scenario);
     let clock = clock::create_for_testing(scenario.ctx());
-    let mut req = grid_generator::install(
+    let mut req = grid_generator::install_with_fuels(
         &mut entity,
         GENERATOR_ID,
         option::none(),
         7,
-        vector[],
+        vector[7],
+        vector[grid_scenario::fuel_factor()],
         grid_scenario::mw(10),
-        100_000_000_000,
-        5_000_000_000,
         false,
         &clock,
         scenario.ctx(),

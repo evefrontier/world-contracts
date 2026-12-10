@@ -24,7 +24,6 @@ use power::{
         set_generator,
         setup_entity,
         thermal,
-        volatility_limit,
     },
     power_grid
 };
@@ -36,7 +35,7 @@ const FIRST_MODULE: u64 = 30_000;
 const BAY_CAPACITY: u64 = 10_000;
 /// Impulse 90 at `SCALE`.
 const IMPULSE: u64 = 90_000_000_000;
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+const FUEL_FACTOR: u64 = 100_000_000_000;
 /// Generators, bays and modules each.
 const SIZE: u64 = 20;
 /// Long enough that both pools run dry, in ms.
@@ -85,11 +84,9 @@ fun full_grid(scenario: &mut ts::Scenario, clock: &Clock): ID {
             scenario,
             entity_id,
             generator_id(i),
-            t,
-            vector[],
+            vector[t],
+            vector[FUEL_FACTOR],
             mw(10),
-            IMPULSE_LIMIT,
-            volatility_limit(),
             clock,
         );
         set_generator(scenario, entity_id, i, true, clock);
