@@ -29,8 +29,8 @@ const MOD_A: u64 = 401;
 const MOD_B: u64 = 402;
 /// 15 MW at `SCALE`.
 const OUTPUT: u64 = 15_000_000_000;
-/// Impulse limit 100, above the test fuel's impulse, so it never caps.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 /// 10 MW at `SCALE`.
 const DRAW: u64 = 10_000_000_000;
 /// 12 MW at `SCALE`.
@@ -44,7 +44,7 @@ const DEPLETING_MS: u64 = 10_000_000_000_000;
 
 /// Grid on, one online Generator of `OUTPUT`, the set-power-spec admin actions enabled.
 fun powered(scenario: &mut ts::Scenario, clock: &Clock): ID {
-    let entity_id = setup_entity(scenario, vector[OUTPUT], vector[IMPULSE_LIMIT], clock);
+    let entity_id = setup_entity(scenario, vector[OUTPUT], vector[FUEL_FACTOR], clock);
     power_up(scenario, entity_id, 1, clock);
     enable_set_power_spec(scenario, entity_id);
     entity_id

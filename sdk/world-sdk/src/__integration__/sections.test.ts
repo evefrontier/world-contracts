@@ -54,6 +54,8 @@ const TENANT = 'sections-t1'
 const DATA = [1, 2, 3, 9]
 const IMPULSE = 90n * POWER_SCALE
 const BURDEN = 14n * POWER_SCALE
+// The generator's fuel factor, as the game server sends it: MW per kg/s burned.
+const FUEL_FACTOR = 90n * POWER_SCALE
 const VOLATILITY = 5n * POWER_SCALE
 
 type World = ReturnType<typeof loadLocalnetWorld>
@@ -247,8 +249,7 @@ function generator(componentId: bigint): SectionModule {
     componentId,
     maxOutputMw: 15n * POWER_SCALE,
     fuelType: 1n,
-    impulseLimit: 100n * POWER_SCALE,
-    volatilityLimit: 1n,
+    fuels: [{ fuelType: 1n, fuelFactor: FUEL_FACTOR }],
   }
 }
 

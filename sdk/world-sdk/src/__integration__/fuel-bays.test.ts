@@ -71,6 +71,9 @@ const FUEL_B = {
   volatility: 500_000_000n,
 }
 const FUEL_B_AMOUNT = 500n
+// The generator's fuel factor. Set to the blend's impulse, (1000 × 25 + 500 × 90)
+// ÷ 1500, so the burn matches the overview's example.
+const BLEND_FACTOR = 46_666_666_666n
 
 describe('fuel bays (localnet)', () => {
   const { config, client } = loadLocalnetWorld()
@@ -91,8 +94,7 @@ describe('fuel bays (localnet)', () => {
       componentId: GENERATOR_ID,
       maxOutputMw: OUTPUT,
       fuelType: 1n,
-      impulseLimit: 100n * POWER_SCALE,
-      volatilityLimit: 1n,
+      fuels: [{ fuelType: 1n, fuelFactor: BLEND_FACTOR }],
     })
     for (const componentId of [BAY_A, BAY_B]) {
       installFuelBay(createTx, config, creation, {

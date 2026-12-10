@@ -20,8 +20,8 @@ use power::{
 };
 use sui::{clock::{Self, Clock}, event, test_scenario as ts};
 
-/// Impulse limit 100, above the test fuel's impulse, so it never caps.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 /// 10 MW and 5 MW at `SCALE`.
 const OUTPUT_A: u64 = 10_000_000_000;
 const OUTPUT_B: u64 = 5_000_000_000;
@@ -29,15 +29,14 @@ const OUTPUT_B: u64 = 5_000_000_000;
 const EMERGENCY: u64 = 9_101;
 const HYDROGEN: u64 = 1;
 const CRUDE: u64 = 2;
-/// 20 MW, impulse limit 50, volatility limit 2, all at `SCALE`.
+/// 20 MW at `SCALE`, with fuel factors 50 (Hydrogen) and 30 (Crude).
 const EMERGENCY_OUTPUT: u64 = 20_000_000_000;
-const EMERGENCY_IMPULSE_LIMIT: u64 = 50_000_000_000;
-const EMERGENCY_VOLATILITY_LIMIT: u64 = 2_000_000_000;
+const EMERGENCY_FACTORS: vector<u64> = vector[50_000_000_000, 30_000_000_000];
 const MOD_A: u64 = 401;
 
 /// Grid with Generators A (`OUTPUT_A`) and B (`OUTPUT_B`), off.
 fun two_generators(scenario: &mut ts::Scenario, clock: &Clock): ID {
-    setup_entity(scenario, vector[OUTPUT_A, OUTPUT_B], vector[IMPULSE_LIMIT, IMPULSE_LIMIT], clock)
+    setup_entity(scenario, vector[OUTPUT_A, OUTPUT_B], vector[FUEL_FACTOR, FUEL_FACTOR], clock)
 }
 
 /// `(online, max_output_mw)` of Generator `index`.
@@ -238,31 +237,30 @@ fun check_aborts_when_output_below() {
     abort
 }
 
-// === Fuel type and limits ===
+// === Fuels ===
 
-/// A grid with an offline Emergency Generator burning Hydrogen, selectable Hydrogen or Crude.
+/// A grid with an offline Emergency Generator that can burn Hydrogen or Crude,
+/// set to Hydrogen.
 fun with_emergency(scenario: &mut ts::Scenario, clock: &Clock): ID {
     let entity_id = setup_entity(scenario, vector[], vector[], clock);
-    install_emergency(scenario, entity_id, HYDROGEN, vector[HYDROGEN, CRUDE], clock);
+    install_emergency(scenario, entity_id, vector[HYDROGEN, CRUDE], EMERGENCY_FACTORS, clock);
     entity_id
 }
 
 fun install_emergency(
     scenario: &mut ts::Scenario,
     entity_id: ID,
-    fuel_type: u64,
-    selectable: vector<u64>,
+    fuel_types: vector<u64>,
+    fuel_factors: vector<u64>,
     clock: &Clock,
 ) {
     install_generator(
         scenario,
         entity_id,
         EMERGENCY,
-        fuel_type,
-        selectable,
+        fuel_types,
+        fuel_factors,
         EMERGENCY_OUTPUT,
-        EMERGENCY_IMPULSE_LIMIT,
-        EMERGENCY_VOLATILITY_LIMIT,
         clock,
     );
 }
@@ -275,26 +273,29 @@ fun emergency_state(scenario: &mut ts::Scenario, entity_id: ID): power_grid::Gen
     state
 }
 
-/// Install stores the fuel type, selectable types and limits, and reports them.
+/// Install stores the fuel it burns and the fuels with their factors, and reports them.
 #[test]
-fun install_stores_fuel_type_and_limits() {
+fun install_stores_fuels() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = with_emergency(&mut scenario, &clock);
 
     let connected = event::events_by_type<grid_generator::GeneratorConnected>();
-    let (_, id, fuel_type, selectable, output, impulse_limit, volatility_limit) = connected[
+    let (_, id, fuel_type, fuel_types, output, impulse_limit, volatility_limit) = connected[
         0,
     ].generator_connected_fields();
-    assert!(id == EMERGENCY && fuel_type == HYDROGEN && selectable == vector[HYDROGEN, CRUDE]);
-    assert!(output == EMERGENCY_OUTPUT && impulse_limit == EMERGENCY_IMPULSE_LIMIT);
-    assert!(volatility_limit == EMERGENCY_VOLATILITY_LIMIT);
+    assert!(id == EMERGENCY && fuel_type == HYDROGEN && fuel_types == vector[HYDROGEN, CRUDE]);
+    assert!(output == EMERGENCY_OUTPUT && impulse_limit == 0 && volatility_limit == 0);
+    let set = event::events_by_type<grid_generator::GeneratorFuelsSet>();
+    let (_, set_id, set_types, fuel_factors) = set[0].generator_fuels_set_fields();
+    assert!(set_id == EMERGENCY && set_types == vector[HYDROGEN, CRUDE]);
+    assert!(fuel_factors == EMERGENCY_FACTORS);
     let state = emergency_state(&mut scenario, entity_id);
     assert!(state.generator_fuel_type() == HYDROGEN && !state.online());
-    assert!(state.selectable_fuel_types() == vector[HYDROGEN, CRUDE]);
-    assert!(state.impulse_limit() == EMERGENCY_IMPULSE_LIMIT);
-    assert!(state.volatility_limit() == EMERGENCY_VOLATILITY_LIMIT);
+    assert!(state.generator_fuel_types() == vector[HYDROGEN, CRUDE]);
+    assert!(state.generator_fuel_factors() == EMERGENCY_FACTORS);
+    assert!(state.max_output_mw() == EMERGENCY_OUTPUT);
 
     clock.destroy_for_testing();
     scenario.end();
@@ -311,11 +312,9 @@ fun install_past_max_generators_aborts() {
             &mut scenario,
             entity_id,
             generator_id(i),
-            HYDROGEN,
-            vector[],
+            vector[HYDROGEN],
+            vector[1],
             mw(1),
-            1,
-            1,
             &clock,
         );
     });
@@ -330,62 +329,133 @@ fun install_past_max_generators_aborts() {
         &mut scenario,
         entity_id,
         generator_id(power_grid::max_generators()),
-        HYDROGEN,
-        vector[],
+        vector[HYDROGEN],
+        vector[1],
         mw(1),
-        1,
-        1,
         &clock,
     );
 
     abort
 }
 
-#[test, expected_failure(abort_code = grid_generator::EZeroOutput)]
-fun install_zero_output_aborts() {
+/// A Generator installed at 0 output connects and supplies nothing.
+#[test]
+fun install_zero_output_supplies_nothing() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = setup_entity(
+        &mut scenario,
+        vector[0, OUTPUT_B],
+        vector[FUEL_FACTOR, FUEL_FACTOR],
+        &clock,
+    );
+    power(&mut scenario, entity_id, true, &clock);
+    set_generator(&mut scenario, entity_id, 0, true, &clock);
+    set_generator(&mut scenario, entity_id, 1, true, &clock);
+
+    let (online, output) = generator_flags(&mut scenario, entity_id, 0);
+    assert!(online && output == 0);
+    let (_, capacity, _, _) = grid_scenario::projected(&mut scenario, entity_id, &clock);
+    assert!(capacity == OUTPUT_B);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = grid_generator::ENoFuels)]
+fun install_without_fuels_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
 
-    install_generator(&mut scenario, entity_id, EMERGENCY, HYDROGEN, vector[], 0, 1, 1, &clock);
+    install_emergency(&mut scenario, entity_id, vector[], vector[], &clock);
 
     abort
 }
 
-#[test, expected_failure(abort_code = grid_generator::EZeroImpulseLimit)]
-fun install_zero_impulse_limit_aborts() {
+#[test, expected_failure(abort_code = grid_generator::EFuelsLengthMismatch)]
+fun install_fuel_factor_count_mismatch_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
 
-    install_generator(&mut scenario, entity_id, EMERGENCY, HYDROGEN, vector[], mw(1), 0, 1, &clock);
+    install_emergency(&mut scenario, entity_id, vector[HYDROGEN, CRUDE], vector[1], &clock);
 
     abort
 }
 
-#[test, expected_failure(abort_code = grid_generator::EZeroVolatilityLimit)]
-fun install_zero_volatility_limit_aborts() {
+#[test, expected_failure(abort_code = grid_generator::EDuplicateFuelType)]
+fun install_repeated_fuel_type_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
 
-    install_generator(&mut scenario, entity_id, EMERGENCY, HYDROGEN, vector[], mw(1), 1, 0, &clock);
+    install_emergency(
+        &mut scenario,
+        entity_id,
+        vector[CRUDE, HYDROGEN, CRUDE],
+        vector[1, 1, 1],
+        &clock,
+    );
 
     abort
 }
 
-/// The installed type must be one of the selectable types, when any are listed.
+#[test, expected_failure(abort_code = grid_generator::EZeroFuelFactor)]
+fun install_zero_fuel_factor_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
+
+    install_emergency(&mut scenario, entity_id, vector[HYDROGEN, CRUDE], vector[1, 0], &clock);
+
+    abort
+}
+
+/// 101 fuels is one past the cap of 100.
+#[test, expected_failure(abort_code = grid_generator::ETooManyFuels)]
+fun install_too_many_fuels_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
+
+    let mut fuel_types = vector[];
+    let mut fuel_factors = vector[];
+    101u64.do!(|i| {
+        fuel_types.push_back(i + 1);
+        fuel_factors.push_back(1);
+    });
+
+    install_emergency(&mut scenario, entity_id, fuel_types, fuel_factors, &clock);
+
+    abort
+}
+
+/// The fuel it burns must be one of its fuels.
 #[test, expected_failure(abort_code = grid_generator::EFuelTypeNotSelectable)]
-fun install_type_outside_selectable_aborts() {
+fun install_burning_type_outside_fuels_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
 
-    install_emergency(&mut scenario, entity_id, HYDROGEN, vector[CRUDE], &clock);
+    grid_scenario::install_generator_burning(
+        &mut scenario,
+        entity_id,
+        EMERGENCY,
+        HYDROGEN,
+        vector[CRUDE],
+        vector[1],
+        EMERGENCY_OUTPUT,
+        false,
+        &clock,
+    );
 
     abort
 }
@@ -411,14 +481,14 @@ fun set_fuel_type_switches_an_offline_generator() {
     scenario.end();
 }
 
-/// A fixed-type Generator can't switch.
+/// A Generator with one fuel can't switch.
 #[test, expected_failure(abort_code = grid_generator::EFuelTypeNotSelectable)]
-fun set_fuel_type_on_fixed_generator_aborts() {
+fun set_fuel_type_on_single_fuel_generator_aborts() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
-    install_emergency(&mut scenario, entity_id, HYDROGEN, vector[], &clock);
+    install_emergency(&mut scenario, entity_id, vector[HYDROGEN], vector[1], &clock);
 
     set_generator_fuel_type(&mut scenario, entity_id, EMERGENCY, CRUDE);
 
