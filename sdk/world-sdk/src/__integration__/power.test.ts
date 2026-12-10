@@ -54,6 +54,8 @@ const DRAW = 10n * POWER_SCALE
 const FUEL_AMOUNT = 500n
 const IMPULSE = 90n * POWER_SCALE
 const BURDEN = 14n * POWER_SCALE
+// The generator's fuel factor, as the game server sends it: MW per kg/s burned.
+const FUEL_FACTOR = 90n * POWER_SCALE
 const VOLATILITY = 1n * POWER_SCALE
 
 function eventNames(result: ExecutedTransaction): string[] {
@@ -88,8 +90,7 @@ describe('power grid powers an inventory (localnet)', () => {
       componentId: GENERATOR_ID,
       maxOutputMw: OUTPUT,
       fuelType: ITEM,
-      impulseLimit: 100n * POWER_SCALE,
-      volatilityLimit: 1n,
+      fuels: [{ fuelType: ITEM, fuelFactor: FUEL_FACTOR }],
     })
     installFuelBay(installTx, config, installEntity, {
       componentId: FUEL_ID,

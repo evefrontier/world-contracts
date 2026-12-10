@@ -43,6 +43,8 @@ import {
 
 const GENERATOR_ID = 0xc0n
 const BAY_ID = 0xc1n
+// The generator's fuel factor, as the game server sends it: MW per kg/s burned.
+const FUEL_FACTOR = 90n * POWER_SCALE
 // The overview's power example on a 100 MW limit.
 /** Whole MW at `POWER_SCALE`. */
 const mw = (n: bigint): bigint => n * POWER_SCALE
@@ -75,8 +77,7 @@ describe('power sharing (localnet)', () => {
       componentId: GENERATOR_ID,
       maxOutputMw: mw(100n),
       fuelType: 1n,
-      impulseLimit: 100n * POWER_SCALE,
-      volatilityLimit: 1n,
+      fuels: [{ fuelType: 1n, fuelFactor: FUEL_FACTOR }],
     })
     installFuelBay(createTx, config, creation, {
       componentId: BAY_ID,

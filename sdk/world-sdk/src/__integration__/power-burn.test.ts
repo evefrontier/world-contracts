@@ -51,8 +51,9 @@ const OUTPUT = 20n * POWER_SCALE
 const INVENTORY_DRAW = 10n * POWER_SCALE
 const GENERIC_DRAW = 5n * POWER_SCALE
 const USED = INVENTORY_DRAW + GENERIC_DRAW
-// Impulse 15 (at POWER_SCALE) and no burden: 15 MW burns 1 fuel unit per second,
-// so 25 units last ~25s.
+// Fuel factor 15 (at POWER_SCALE): 15 MW burns 1 fuel unit per second, so 25
+// units last ~25s. The fuel's own impulse plays no part in the burn.
+const FUEL_FACTOR = 15n * POWER_SCALE
 const FUEL_IMPULSE = 15n * POWER_SCALE
 const FUEL_AMOUNT = 25n
 const FUEL_CAPACITY = 1_000n
@@ -89,8 +90,7 @@ describe('power grid fuel burn (localnet)', () => {
       name: 'generator',
       maxOutputMw: OUTPUT,
       fuelType: ITEM,
-      impulseLimit: 100n * POWER_SCALE,
-      volatilityLimit: 1n,
+      fuels: [{ fuelType: ITEM, fuelFactor: FUEL_FACTOR }],
     })
     installFuelBay(createTx, config, creation, {
       componentId: FUEL_ID,

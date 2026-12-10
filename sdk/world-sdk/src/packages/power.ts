@@ -112,19 +112,22 @@ export function uninstallPowerGrid(
   completeRequest(tx, config, entity, request)
 }
 
+/** A fuel a Generator can burn and its fuel factor. */
+export interface GeneratorFuel {
+  fuelType: bigint
+  /** MW per kg/s burned, at `POWER_SCALE`, above 0: burn = load ÷ factor. */
+  fuelFactor: bigint
+}
+
 export interface InstallGeneratorArgs {
   componentId: bigint
   name?: string | null
-  /** The one fuel type it burns. */
+  /** The preferred fuel type, one of `fuels`: burnt while its pool has fuel. */
   fuelType: bigint
-  /** Types the owner may switch to; empty (default) for a fixed-type Generator. */
-  selectableFuelTypes?: bigint[]
-  /** Rated output, MW at `POWER_SCALE`. */
+  /** Every fuel it can burn with its factor, in priority order, from the game server: 1 to 100, no type twice. */
+  fuels: GeneratorFuel[]
+  /** Output while it burns, MW at `POWER_SCALE`; 0 supplies nothing. */
   maxOutputMw: bigint
-  /** Most impulse it can use, at `POWER_SCALE`. */
-  impulseLimit: bigint
-  /** Volatility that gives full rated output, at `POWER_SCALE`. */
-  volatilityLimit: bigint
   /** Start online; defaults to offline. */
   online?: boolean
 }
@@ -137,16 +140,21 @@ export function installGenerator(
   args: InstallGeneratorArgs,
 ): void {
   const request = tx.moveCall({
-    target: moveCallTarget(config, 'grid_generator', 'install'),
+    target: moveCallTarget(config, 'grid_generator', 'install_with_fuels'),
     arguments: [
       entity,
       tx.pure.u64(args.componentId),
       tx.pure.option('string', args.name ?? null),
       tx.pure.u64(args.fuelType),
-      tx.pure.vector('u64', args.selectableFuelTypes ?? []),
+      tx.pure.vector(
+        'u64',
+        args.fuels.map((fuel) => fuel.fuelType),
+      ),
+      tx.pure.vector(
+        'u64',
+        args.fuels.map((fuel) => fuel.fuelFactor),
+      ),
       tx.pure.u64(args.maxOutputMw),
-      tx.pure.u64(args.impulseLimit),
-      tx.pure.u64(args.volatilityLimit),
       tx.pure.bool(args.online ?? false),
       tx.object.clock(),
     ],
@@ -553,7 +561,7 @@ export function setPowerGrid(
 }
 
 /**
- * Switch an offline Generator to burn `fuelType`, one of its selectable types.
+ * Switch an offline Generator to burn `fuelType`, one of its fuels.
  * It changes nothing until the Generator comes back online. Needs its permission (owner cap or policy).
  */
 export function setGeneratorFuelType(
@@ -940,6 +948,55 @@ export function generatorStatus(
   })
 }
 
+/**
+ * The fuel type a Generator burns now: its preferred type while that pool has
+ * fuel, else the first of its fuels whose pool does. None while it is offline
+ * or none of its fuels has fuel. Decode with `parseGeneratorBurningType`.
+ */
+export function generatorBurningType(
+  tx: Transaction,
+  config: WorldConfig,
+  entity: TransactionArgument,
+  generatorId: bigint,
+): TransactionResult {
+  return tx.moveCall({
+    target: grid(config, 'generator_burning_type'),
+    arguments: [entity, tx.pure.u64(generatorId), tx.object.clock()],
+  })
+}
+
+/** Decode the BCS return value of `generatorBurningType`. */
+export function parseGeneratorBurningType(bytes: Uint8Array): bigint | null {
+  const fuelType = bcs.option(bcs.u64()).parse(bytes)
+  return fuelType === null ? null : BigInt(fuelType)
+}
+
+/**
+ * A stored Generator's fuels. The chain keeps the layout it had before fuel
+ * factors, for the package upgrade: a state written since has
+ * `volatility_limit` 0 and `selectable_fuel_types` as `[type, factor, ...]`;
+ * an older one reads as each selectable type (or only `fuel_type`) at a
+ * factor of `impulse_limit`.
+ */
+function decodeGeneratorFuels(state: {
+  fuel_type: string
+  selectable_fuel_types: string[]
+  impulse_limit: string
+  volatility_limit: string
+}): GeneratorFuel[] {
+  const raw = state.selectable_fuel_types.map((n) => BigInt(n))
+  if (BigInt(state.volatility_limit) !== 0n) {
+    const types = raw.length === 0 ? [BigInt(state.fuel_type)] : raw
+    const fuelFactor = BigInt(state.impulse_limit)
+    return types.map((fuelType) => ({ fuelType, fuelFactor }))
+  }
+  const fuels: GeneratorFuel[] = []
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    fuels.push({ fuelType: raw[i], fuelFactor: raw[i + 1] })
+  }
+  return fuels
+}
+
 /** Decode the BCS return value of `moduleStatus` or `generatorStatus`. */
 export function parsePowerStatus(bytes: Uint8Array): PowerStatus {
   const status = POWER_STATUSES[bytes[0]]
@@ -992,6 +1049,7 @@ const ModuleViewBcs = bcs.struct('ModuleView', {
 const GeneratorViewBcs = bcs.struct('GeneratorView', {
   state: bcs.struct('GeneratorState', {
     fuel_type: bcs.u64(),
+    // Holds the fuels: see `decodeGeneratorFuels`.
     selectable_fuel_types: bcs.vector(bcs.u64()),
     max_output_mw: bcs.u64(),
     impulse_limit: bcs.u64(),
@@ -1046,13 +1104,15 @@ export interface ModuleSnapshot {
 /** An installed generator now: its state, its status and what it sends out now. */
 export interface GeneratorSnapshot {
   generatorId: bigint
+  /**
+   * The preferred fuel type. Not always the one it burns: while this pool is
+   * empty it burns the first of `fuels` whose pool has fuel, at that fuel's factor.
+   */
   fuelType: bigint
-  selectableFuelTypes: bigint[]
+  /** Every fuel it can burn with its factor, in priority order. */
+  fuels: GeneratorFuel[]
+  /** Output while it burns, at `POWER_SCALE`. */
   maxOutputMw: bigint
-  /** At `POWER_SCALE`. */
-  impulseLimit: bigint
-  /** At `POWER_SCALE`. */
-  volatilityLimit: bigint
   online: boolean
   status: PowerStatus
   /** MW sent out now, plain. */
@@ -1098,12 +1158,8 @@ export function parseProjectedSnapshot(bytes: Uint8Array): ProjectedSnapshot {
     generators: snapshot.generators.contents.map(({ key, value }) => ({
       generatorId: BigInt(key),
       fuelType: BigInt(value.state.fuel_type),
-      selectableFuelTypes: value.state.selectable_fuel_types.map((t) =>
-        BigInt(t),
-      ),
+      fuels: decodeGeneratorFuels(value.state),
       maxOutputMw: BigInt(value.state.max_output_mw),
-      impulseLimit: BigInt(value.state.impulse_limit),
-      volatilityLimit: BigInt(value.state.volatility_limit),
       online: value.state.online,
       status: toPowerStatus(value.status),
       outputMw: BigInt(value.output_mw),
