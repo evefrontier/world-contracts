@@ -195,18 +195,6 @@ public struct GeneratorState has copy, drop, store {
 }
 ```
 
-Fuel factors shipped as a package upgrade, so the layout from before stays.
-A state written since has `volatility_limit == 0` and its fuels packed in
-`selectable_fuel_types`. An older state (`volatility_limit > 0`) reads as each
-selectable type, or only `fuel_type`, at a factor of `impulse_limit`, until the
-admin sets its fuels. Read the fuels through `generator_fuel_types` and
-`generator_fuel_factors`. New entry points: `grid_generator::install_with_fuels`
-and `admin_set_generator_output_and_fuels`. The old `install` and
-`admin_set_generator_output` stay: the first installs every type at a factor of
-`impulse_limit`, the second changes output only.
-
-
-
 ### Client & PTB discovery
 
 There is no run-out event on chain; off chain services computes run-out from the views.
