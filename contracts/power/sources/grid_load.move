@@ -40,6 +40,8 @@ const EModuleStillInstalled: vector<u8> =
 const EWrongTenant: vector<u8> = b"Modules can only move between entities of the same tenant";
 #[error(code = 9)]
 const EModuleOff: vector<u8> = b"Module needs no power but is not online";
+#[error(code = 10)]
+const ENoModules: vector<u8> = b"No modules to set";
 
 // === Structs ===
 
@@ -212,6 +214,36 @@ public fun set_desired_state(
     grid.set_module_desired_online(module_id, online);
     grid.regrant(entity_id);
     event::emit(DesiredStateChanged { entity_id, module_id, online });
+    frame.require(access::requirement<OperateModule>());
+    req.enqueue(frame);
+}
+
+/// Set the desired state of several connected modules in one request, under
+/// the same action and permission as `set_desired_state`. The grid settles and
+/// regrants once for the whole batch, so the end state matches one call per
+/// module while the cost grows with modules plus switches, not their product.
+public fun set_desired_states(
+    entity: &mut Entity,
+    req: &mut Request,
+    module_ids: vector<u64>,
+    online: bool,
+    clock: &Clock,
+) {
+    assert!(!module_ids.is_empty(), ENoModules);
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::operate_grid_permit(),
+    );
+    grid.settle(clock);
+    module_ids.do_ref!(|module_id| {
+        grid.assert_module_connected(*module_id);
+        grid.set_module_desired_online(*module_id, online);
+    });
+    grid.regrant(entity_id);
+    // Emitted after the regrant, in the same order as `set_desired_state`.
+    module_ids.do!(|module_id| event::emit(DesiredStateChanged { entity_id, module_id, online }));
     frame.require(access::requirement<OperateModule>());
     req.enqueue(frame);
 }

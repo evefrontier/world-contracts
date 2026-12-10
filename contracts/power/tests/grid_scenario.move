@@ -522,6 +522,22 @@ public fun set_desired(
     );
 }
 
+/// OWNER sets the desired state of every module in `module_ids` in one request.
+public fun set_desired_batch(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    module_ids: vector<u64>,
+    online: bool,
+    clock: &Clock,
+) {
+    as_owner!(
+        scenario,
+        entity_id,
+        OPERATE,
+        |entity, req| grid_load::set_desired_states(entity, req, module_ids, online, clock),
+    );
+}
+
 /// OWNER moves `module_id` into a priority group.
 public fun set_priority(
     scenario: &mut ts::Scenario,
