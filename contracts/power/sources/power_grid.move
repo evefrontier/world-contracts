@@ -65,7 +65,7 @@ const EWouldOverload: vector<u8> =
 const VERSION: u64 = 1;
 const NAME: vector<u8> = b"power_grid";
 /// Cap on connected modules.
-const MAX_CONNECTED: u64 = 100;
+const MAX_CONNECTED: u64 = 200;
 /// Cap on installed generators.
 const MAX_GENERATORS: u64 = 100;
 /// Cap on fuel bays fitted plus stashed on one grid. Uninstalling or refitting a
