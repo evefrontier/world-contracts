@@ -17,11 +17,9 @@ import { loadSeedFiles } from './seed-files.js'
 const GENERATOR_ID = componentIdFromName('generator')
 const FUEL_ID = componentIdFromName('fuel')
 const OUTPUT = 15n * POWER_SCALE
-// Fuel type 7, impulse limit 100 and volatility limit 1e-9 (at POWER_SCALE):
-// any type-7 fuel with volatility gives full output. Bay capacity 1,000 m³.
+// Fuel type 7 at fuel factor 90 (at POWER_SCALE). Bay capacity 1,000 m³.
 const FUEL_TYPE = 7n
-const IMPULSE_LIMIT = 100n * POWER_SCALE
-const VOLATILITY_LIMIT = 1n
+const FUEL_FACTOR = 90n * POWER_SCALE
 const FUEL_CAPACITY = 1_000n * POWER_SCALE
 
 const { repoRoot, config, client, keypair } = loadScriptContext()
@@ -49,8 +47,7 @@ for (const [alias, unit] of entries) {
     componentId: GENERATOR_ID,
     fuelType: FUEL_TYPE,
     maxOutputMw: OUTPUT,
-    impulseLimit: IMPULSE_LIMIT,
-    volatilityLimit: VOLATILITY_LIMIT,
+    fuels: [{ fuelType: FUEL_TYPE, fuelFactor: FUEL_FACTOR }],
   })
   installFuelBay(tx, config, entity, {
     componentId: FUEL_ID,

@@ -138,11 +138,13 @@ Concrete `T` values installed on Entities. Migrated from the legacy assembly mod
     first. Views (`projected_fuel`, `projected_status`, `module_draw`) show live values as of now.
     Stored values update on the next transaction, so indexers and clients read the views.
   - **Fuel type** — each fuel bay holds one type, set by its first deposit and cleared when it
-    runs dry. Each Generator burns one type and never switches by itself.
+    runs dry. Each Generator lists the fuels it can burn, in priority order, and
+    burns one at a time: its preferred fuel while that pool has fuel, else the first listed one
+    that does.
   - **Pool** — the online bays of one fuel type. They burn in proportion and run dry together.
-  - **Generator output** — `max_output_mw × min(pool volatility ÷ volatility_limit, 1)`, or 0
-    while its pool is empty. Load splits across Generators by output; each burns
-    `its load ÷ min(pool impulse, impulse_limit)` fuel units per second. Burden plays no part.
+  - **Generator output** — `max_output_mw` as the game server sends it, or 0 while none of its
+    fuels' pools holds fuel. Load splits across Generators by output; each burns `its load ÷ fuel factor`
+    fuel units per second, using the factor the game server sends for that fuel.
   - **Run-out step** — when a pool runs dry between settles, settle and views stop at that
     moment, recompute capacity and grants, and carry on.
   - **SCALE** — MW, fuel quantity, and fuel stats are fixed-point `u64` values times 1e9 .

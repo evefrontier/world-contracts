@@ -36,11 +36,10 @@ const FUEL_CAPACITY: u64 = 100_000;
 const STARTING_FUEL: u64 = 50_000;
 /// Fuel stats at `SCALE` (1e9): impulse 90, burden 14, volatility 1.
 const IMPULSE: u64 = 90_000_000_000;
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 const BURDEN: u64 = 14_000_000_000;
 const VOLATILITY: u64 = 1_000_000_000;
-/// Generators' volatility limit 0.5: the test fuels sit above it, so Generators
-/// send out their full rated output.
-const VOLATILITY_LIMIT: u64 = 500_000_000;
 const FUEL_TYPE: u64 = 7;
 const THERMAL: u64 = 2_000_000_000;
 /// Bay containment rating 10, below `BURDEN`: deposits are not checked against it.
@@ -101,7 +100,8 @@ public fun burden(): u64 { BURDEN }
 
 public fun volatility(): u64 { VOLATILITY }
 
-public fun volatility_limit(): u64 { VOLATILITY_LIMIT }
+/// The generator fuel factor the helpers install.
+public fun fuel_factor(): u64 { FUEL_FACTOR }
 
 public fun fuel_type(): u64 { FUEL_TYPE }
 
@@ -123,13 +123,12 @@ public fun elastic_power(power_req: u64): ModulePowerSpec {
 }
 
 /// Share an entity with an installed, off grid, offline Generators of
-/// `max_outputs_mw` and `impulse_limits` burning `fuel_type()` at full output
-/// on any fuel with volatility of at least `volatility_limit()`, and an online fuel bay holding
+/// `max_outputs_mw` burning `fuel_type()` at `fuel_factors`, and an online fuel bay holding
 /// `starting_fuel()`. Modules are installed afterwards with `install_module`.
 public fun setup_entity(
     scenario: &mut ts::Scenario,
     max_outputs_mw: vector<u64>,
-    impulse_limits: vector<u64>,
+    fuel_factors: vector<u64>,
     clock: &Clock,
 ): ID {
     ts::next_tx(scenario, ADMIN);
@@ -145,10 +144,9 @@ public fun setup_entity(
             generator_id(i),
             option::none(),
             FUEL_TYPE,
-            vector[],
+            vector[FUEL_TYPE],
+            vector[fuel_factors[i]],
             max_outputs_mw[i],
-            impulse_limits[i],
-            VOLATILITY_LIMIT,
             false,
             clock,
             scenario.ctx(),
@@ -424,42 +422,62 @@ public fun set_generator(
     );
 }
 
-/// ADMIN installs Generator `generator_id`, offline.
+/// ADMIN installs Generator `generator_id`, offline, burning the first of `fuel_types`.
 public fun install_generator(
     scenario: &mut ts::Scenario,
     entity_id: ID,
     generator_id: u64,
-    fuel_type: u64,
-    selectable_fuel_types: vector<u64>,
+    fuel_types: vector<u64>,
+    fuel_factors: vector<u64>,
     max_output_mw: u64,
-    impulse_limit: u64,
-    volatility_limit: u64,
     clock: &Clock,
 ) {
     install_generator_in_state(
         scenario,
         entity_id,
         generator_id,
-        fuel_type,
-        selectable_fuel_types,
+        fuel_types,
+        fuel_factors,
         max_output_mw,
-        impulse_limit,
-        volatility_limit,
         false,
         clock,
     );
 }
 
-/// Install Generator `generator_id`, `online` or offline.
+/// Install Generator `generator_id`, `online` or offline, burning the first of `fuel_types`.
 public fun install_generator_in_state(
     scenario: &mut ts::Scenario,
     entity_id: ID,
     generator_id: u64,
-    fuel_type: u64,
-    selectable_fuel_types: vector<u64>,
+    fuel_types: vector<u64>,
+    fuel_factors: vector<u64>,
     max_output_mw: u64,
-    impulse_limit: u64,
-    volatility_limit: u64,
+    online: bool,
+    clock: &Clock,
+) {
+    let fuel_type = if (fuel_types.is_empty()) 0 else fuel_types[0];
+    install_generator_burning(
+        scenario,
+        entity_id,
+        generator_id,
+        fuel_type,
+        fuel_types,
+        fuel_factors,
+        max_output_mw,
+        online,
+        clock,
+    );
+}
+
+/// Install Generator `generator_id` burning `fuel_type`, `online` or offline.
+public fun install_generator_burning(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    generator_id: u64,
+    fuel_type: u64,
+    fuel_types: vector<u64>,
+    fuel_factors: vector<u64>,
+    max_output_mw: u64,
     online: bool,
     clock: &Clock,
 ) {
@@ -471,10 +489,9 @@ public fun install_generator_in_state(
         generator_id,
         option::none(),
         fuel_type,
-        selectable_fuel_types,
+        fuel_types,
+        fuel_factors,
         max_output_mw,
-        impulse_limit,
-        volatility_limit,
         online,
         clock,
         scenario.ctx(),
@@ -1455,13 +1472,36 @@ public fun enable_set_generator_output(scenario: &mut ts::Scenario, entity_id: I
     ts::return_shared(entity);
 }
 
-/// `sender` sets Generator `index`'s rated output through the admin action.
+/// `sender` sets Generator `index`'s output through the admin action, keeping one fuel of `fuel_type()` at `fuel_factor()`.
 public fun admin_set_generator_output(
     scenario: &mut ts::Scenario,
     sender: address,
     entity_id: ID,
     index: u64,
     max_output_mw: u64,
+    clock: &Clock,
+) {
+    admin_set_generator_fuels(
+        scenario,
+        sender,
+        entity_id,
+        index,
+        max_output_mw,
+        vector[FUEL_TYPE],
+        vector[FUEL_FACTOR],
+        clock,
+    );
+}
+
+/// `sender` sets Generator `index`'s output and fuels.
+public fun admin_set_generator_fuels(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    index: u64,
+    max_output_mw: u64,
+    fuel_types: vector<u64>,
+    fuel_factors: vector<u64>,
     clock: &Clock,
 ) {
     ts::next_tx(scenario, sender);
@@ -1473,6 +1513,8 @@ public fun admin_set_generator_output(
         &mut req,
         generator_id(index),
         max_output_mw,
+        fuel_types,
+        fuel_factors,
         clock,
     );
     close_admin(&mut entity, req, &acl, scenario.ctx());

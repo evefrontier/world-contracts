@@ -32,8 +32,10 @@ containment burden, volatility and thermal inefficiency. A bay locks to the type
 of its first deposit until it runs dry. A bay is online or offline; an offline
 bay keeps its fuel and feeds nothing.
 - **Pools**: the online bays of one fuel type form that type's pool.
-- **Generators** each burn one fuel type from its pool and produce power (MW),
-scaled by the pool's volatility. A generator never switches type by itself.
+- **Generators** each list the fuels they can burn, in priority order, with a
+fuel factor each. A generator burns its preferred fuel while it lasts, else the
+next listed one with fuel. The game server sends output and factors; the chain
+uses them as given.
 - **Modules** draw power from the generators. Each has one online or offline
 state. Leap runs on the capacitor; there are no fuel modules.
 
@@ -53,8 +55,8 @@ flowchart LR
 ```
 
 A pool's bays burn together, each in proportion to what it holds, so they all
-run dry at the same moment. A generator's burn uses the amount-weighted average
-of its pool's stats; a pool's containment burden is the max of its bays. Pools run dry at different moments.
+run dry at the same moment. A generator burns its load ÷ its fuel's factor.
+Pools run dry at different moments.
 
 The owner sets each power module's **desired state**. It is always stored and
 never refused, even with no fuel. The grant is separate:
@@ -95,10 +97,12 @@ sequenceDiagram
     Grid-->>Owner: DrawChanged(Inventory, 10)
 
     Owner->>Grid: set_generator_fuel_type(Emergency, Crude)
-    Note over Grid: offline generator switches pool
+    Note over Grid: preferred fuel, then the next listed one when it runs dry
+
+    Service->>Grid: admin_set_generator_output(gen, output, fuels, factors)
 
     Service->>Grid: withdraw_fuel(type, bay?, warp cost)
-    Note over Grid: one bay if given, else the pool; all or nothing, abort means no warp
+    Note over Grid: one bay if given, else the pool. All or nothing: an abort means no warp
 
     Admin->>Grid: siphon(bay, quantity)
     Note over Grid: FuelSiphoned carries the stack's values
@@ -123,7 +127,7 @@ public fun online_requirement(module_id: u64, draw: u64, draw_kind: DrawKind): R
 - One `PowerGrid` per Creation, installed before any power component.
 - Fuel bays with one fuel type each, their own fuel and online state; per-type
 pools with proportional burn.
-- Generators burning one type each, with output scaled by their pool's volatility.
+- Generators burning one fuel type at a time, at the output and factors the game server sends.
 - Power modules (Firm, Elastic).
 - Warp (and later jump) fuel as one all-or-nothing withdrawal from one pool.
 - Power On/Off. Switching needs only the permission; a Creation keeps running
@@ -182,11 +186,9 @@ public enum DrawKind has copy, drop, store { Firm, Elastic }
 
 ```move
 public struct GeneratorState has copy, drop, store {
-    fuel_type: u64,
-    selectable_fuel_types: vector<u64>, // empty for a fixed-type generator
+    fuel_type: u64,                     // preferred, one of `fuels`
+    fuels: VecMap<u64, u64>,            // fuel type -> factor at SCALE, priority order
     max_output_mw: u64,                 // at SCALE, so fractional MW fits
-    impulse_limit: u64,
-    volatility_limit: u64,
     online: bool,
 }
 ```
@@ -211,6 +213,8 @@ There is no run-out event on chain; off chain services computes run-out from the
   move by a rounding unit between reads; it is rounded up, so the run-out time
   is the real end.
 - `projected_module_states`: every module now, draws projected.
+- `generator_burning_type`: the fuel type a Generator burns now, after any
+  fall-back; the snapshot's `fuel_type` is only the preferred one.
 - `projected_status`: power limit, `used_mw`, online module ids.
 - `module_state`: one module as of the last settle.
 
@@ -223,6 +227,5 @@ priority order and skipping any that no longer fit.
 
 **Harder / deferred:** stored state lags until the next mutating action. One  
 Firm module that doesn't fit turns every power module off unless the owner adds  
-the pre-filter. A generator never moves to another pool by itself; the owner  
-switches it.
+the pre-filter. A generator moves to its next listed fuel by itself.
 

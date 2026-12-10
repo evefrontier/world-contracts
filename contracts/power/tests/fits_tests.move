@@ -32,8 +32,8 @@ const B: u64 = 502;
 const C: u64 = 503;
 const D: u64 = 504;
 const E: u64 = 505;
-/// Impulse limit 100, above the test fuel's impulse, so it never caps.
-const IMPULSE_LIMIT: u64 = 100_000_000_000;
+/// Generator fuel factor 90 (MW per kg/s at `SCALE`), as the game server sends it.
+const FUEL_FACTOR: u64 = 90_000_000_000;
 
 // === Helpers ===
 
@@ -41,8 +41,8 @@ const IMPULSE_LIMIT: u64 = 100_000_000_000;
 /// installed and offline, and the owner's pre-filtered action exposed.
 fun overview(scenario: &mut ts::Scenario, outputs: vector<u64>, clock: &Clock): ID {
     let count = outputs.length();
-    let impulse_limits = vector::tabulate!(count, |_| IMPULSE_LIMIT);
-    let entity_id = setup_entity(scenario, outputs, impulse_limits, clock);
+    let fuel_factors = vector::tabulate!(count, |_| FUEL_FACTOR);
+    let entity_id = setup_entity(scenario, outputs, fuel_factors, clock);
     power_up(scenario, entity_id, count, clock);
     install_module(scenario, entity_id, A, firm_power(mw(70)), clock);
     install_module(scenario, entity_id, B, firm_power(mw(20)), clock);
