@@ -1187,6 +1187,9 @@ public(package) fun grid_mut(entity: &mut Entity): &mut PowerGrid {
 /// for every net move, including a run-out's.
 public(package) fun settle(grid: &mut PowerGrid, clock: &Clock) {
     let now_ms = clock.timestamp_ms();
+    // Nothing burns without elapsed time, so a second settle in the same
+    // transaction is a no-op; skip its walk over every module.
+    if (now_ms <= grid.last_settled_ms) return;
     let (bays, on, _, _) = grid.project(now_ms);
     grid.bays = bays;
     grid.last_settled_ms = now_ms.max(grid.last_settled_ms);
