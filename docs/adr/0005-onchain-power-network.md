@@ -213,6 +213,8 @@ There is no run-out event on chain; off chain services computes run-out from the
   move by a rounding unit between reads; it is rounded up, so the run-out time
   is the real end.
 - `projected_module_states`: every module now, draws projected.
+- `generator_burning_type`: the fuel type a Generator burns now, after any
+  fall-back; the snapshot's `fuel_type` is only the preferred one.
 - `projected_status`: power limit, `used_mw`, online module ids.
 - `module_state`: one module as of the last settle.
 

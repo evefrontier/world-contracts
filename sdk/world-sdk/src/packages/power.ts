@@ -122,9 +122,9 @@ export interface GeneratorFuel {
 export interface InstallGeneratorArgs {
   componentId: bigint
   name?: string | null
-  /** The fuel type it burns, one of `fuels`, until the owner switches it. */
+  /** The preferred fuel type, one of `fuels`: burnt while its pool has fuel. */
   fuelType: bigint
-  /** Every fuel it can burn with its factor, from the game server: 1 to 100, no type twice. */
+  /** Every fuel it can burn with its factor, in priority order, from the game server: 1 to 100, no type twice. */
   fuels: GeneratorFuel[]
   /** Output while it burns, MW at `POWER_SCALE`; 0 supplies nothing. */
   maxOutputMw: bigint
@@ -948,6 +948,29 @@ export function generatorStatus(
   })
 }
 
+/**
+ * The fuel type a Generator burns now: its preferred type while that pool has
+ * fuel, else the first of its fuels whose pool does. None while it is offline
+ * or none of its fuels has fuel. Decode with `parseGeneratorBurningType`.
+ */
+export function generatorBurningType(
+  tx: Transaction,
+  config: WorldConfig,
+  entity: TransactionArgument,
+  generatorId: bigint,
+): TransactionResult {
+  return tx.moveCall({
+    target: grid(config, 'generator_burning_type'),
+    arguments: [entity, tx.pure.u64(generatorId), tx.object.clock()],
+  })
+}
+
+/** Decode the BCS return value of `generatorBurningType`. */
+export function parseGeneratorBurningType(bytes: Uint8Array): bigint | null {
+  const fuelType = bcs.option(bcs.u64()).parse(bytes)
+  return fuelType === null ? null : BigInt(fuelType)
+}
+
 /** Decode the BCS return value of `moduleStatus` or `generatorStatus`. */
 export function parsePowerStatus(bytes: Uint8Array): PowerStatus {
   const status = POWER_STATUSES[bytes[0]]
@@ -1056,9 +1079,12 @@ export interface ModuleSnapshot {
 /** An installed generator now: its state, its status and what it sends out now. */
 export interface GeneratorSnapshot {
   generatorId: bigint
-  /** The fuel type it burns. */
+  /**
+   * The preferred fuel type. Not always the one it burns: while this pool is
+   * empty it burns the first of `fuels` whose pool has fuel, at that fuel's factor.
+   */
   fuelType: bigint
-  /** Every fuel it can burn with its factor. */
+  /** Every fuel it can burn with its factor, in priority order. */
   fuels: GeneratorFuel[]
   /** Output while it burns, at `POWER_SCALE`. */
   maxOutputMw: bigint

@@ -679,6 +679,18 @@ public fun projected_output_mw(entity: &Entity, generator_id: u64, clock: &Clock
     output_from(&pools_of(&bays), &grid.generators[&generator_id])
 }
 
+/// The fuel type Generator `generator_id` burns from now: its preferred type
+/// while that pool has fuel, else the first of its fuels whose pool does.
+/// `None` while it is offline or none of its fuels' pools holds fuel.
+public fun generator_burning_type(entity: &Entity, generator_id: u64, clock: &Clock): Option<u64> {
+    let grid = power_grid(entity);
+    assert!(grid.generators.contains(&generator_id), EComponentMissing);
+    let state = &grid.generators[&generator_id];
+    if (!state.online) return option::none();
+    let (bays, _, _, _) = grid.project(clock.timestamp_ms());
+    burning_type(&pools_of(&bays), state)
+}
+
 /// A connected module's live draw now.
 public fun module_draw(entity: &Entity, module_id: u64, clock: &Clock): u64 {
     let grid = power_grid(entity);
@@ -711,8 +723,9 @@ public fun module_statuses(entity: &Entity, clock: &Clock): VecMap<u64, PowerSta
 }
 
 /// Why Generator `generator_id` is or isn't supplying power now. A Generator
-/// whose pool is empty stays online and reads `NoFuel` or `BaysOffline`; it
-/// supplies again once fuel of its type reaches an online bay and the grid is on.
+/// none of whose fuels' pools holds fuel stays online and reads `NoFuel` or
+/// `BaysOffline`; it supplies again once one of its fuels reaches an online bay
+/// and the grid is on.
 public fun generator_status(entity: &Entity, generator_id: u64, clock: &Clock): PowerStatus {
     let grid = power_grid(entity);
     assert!(grid.generators.contains(&generator_id), EComponentMissing);
@@ -996,9 +1009,14 @@ public fun max_output_mw(state: &GeneratorState): u64 {
     state.max_output_mw
 }
 
-/// The preferred fuel type; see `burning_type` for the one it burns now.
+/// The preferred fuel type; `generator_burning_type` gives the one it burns now.
 public fun generator_fuel_type(state: &GeneratorState): u64 {
     state.fuel_type
+}
+
+/// Fuel factor of each fuel type it can burn, in priority order, at `SCALE`.
+public fun fuels(state: &GeneratorState): &VecMap<u64, u64> {
+    &state.fuels
 }
 
 /// The fuel types a Generator can burn.

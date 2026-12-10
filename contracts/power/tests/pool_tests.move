@@ -771,6 +771,15 @@ fun emergency_statuses(
     (generator, module_status)
 }
 
+/// The fuel type Generator 0 burns at `clock`.
+fun burning(scenario: &mut ts::Scenario, entity_id: ID, clock: &Clock): Option<u64> {
+    ts::next_tx(scenario, owner());
+    let entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let burning = power_grid::generator_burning_type(&entity, generator_id(0), clock);
+    ts::return_shared(entity);
+    burning
+}
+
 /// Its 1-unit preferred pool runs dry at 4.5 s; it moves to the default pool
 /// at once, at the same output and without a trip, and burns it at factor 90
 /// for the remaining 5.5 s (611_111_112, within one step's rounding). The
@@ -781,8 +790,10 @@ fun emergency_falls_back_when_preferred_runs_dry() {
     setup(&mut scenario);
     let mut clock = clock::create_for_testing(scenario.ctx());
     let entity_id = emergency_on_other(&mut scenario, 1, &clock);
+    assert!(burning(&mut scenario, entity_id, &clock) == option::some(OTHER_TYPE));
 
     clock.set_for_testing(10_000);
+    assert!(burning(&mut scenario, entity_id, &clock) == option::some(fuel_type()));
     assert!(capacity(&mut scenario, entity_id, &clock) == OUTPUT);
     assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == mw(10));
     let burned =
@@ -812,6 +823,7 @@ fun emergency_goes_back_to_preferred_after_refill() {
 
     clock.set_for_testing(10_000);
     deposit_other(&mut scenario, entity_id, OTHER_UNITS, &clock);
+    assert!(burning(&mut scenario, entity_id, &clock) == option::some(OTHER_TYPE));
     let own_at_refill = projected_bay_amount(&mut scenario, entity_id, fuel_bay_id(), &clock);
 
     clock.set_for_testing(11_000);
@@ -840,6 +852,8 @@ fun fallback_follows_list_order() {
         OTHER_UNITS,
         &clock,
     );
+
+    assert!(burning(&mut scenario, entity_id, &clock) == option::some(OTHER_TYPE));
 
     clock.set_for_testing(1_000);
     let own_left = projected_bay_amount(&mut scenario, entity_id, fuel_bay_id(), &clock);
@@ -914,6 +928,7 @@ fun preferred_bay_offline_falls_back() {
 
     set_fuel_bay(&mut scenario, entity_id, FUEL_B, false, &clock);
 
+    assert!(burning(&mut scenario, entity_id, &clock) == option::some(fuel_type()));
     let (generator, module_status) = emergency_statuses(&mut scenario, entity_id, &clock);
     assert!(generator == power_grid::online_status());
     assert!(module_status == power_grid::online_status());
@@ -960,11 +975,28 @@ fun unlisted_fuel_does_not_count_as_supply() {
 
     clock.set_for_testing(10_000);
     let (generator, module_status) = emergency_statuses(&mut scenario, entity_id, &clock);
+    assert!(burning(&mut scenario, entity_id, &clock).is_none());
     assert!(generator == power_grid::no_fuel_status());
     assert!(module_status == power_grid::no_fuel_status());
     assert!(capacity(&mut scenario, entity_id, &clock) == 0);
     let own_left = projected_bay_amount(&mut scenario, entity_id, fuel_bay_id(), &clock);
     assert!(own_left == starting_fuel());
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// An offline Generator burns nothing, though its preferred pool holds fuel.
+#[test]
+fun offline_generator_burns_no_type() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = emergency_on_other(&mut scenario, OTHER_UNITS, &clock);
+
+    grid_scenario::set_generator(&mut scenario, entity_id, 0, false, &clock);
+
+    assert!(burning(&mut scenario, entity_id, &clock).is_none());
 
     clock.destroy_for_testing();
     scenario.end();
