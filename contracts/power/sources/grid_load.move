@@ -237,10 +237,7 @@ public fun set_desired_states(
         power_grid::operate_grid_permit(),
     );
     grid.settle(clock);
-    module_ids.do_ref!(|module_id| {
-        grid.assert_module_connected(*module_id);
-        grid.set_module_desired_online(*module_id, online);
-    });
+    grid.set_modules_desired_online(&module_ids, online);
     grid.regrant(entity_id);
     // Emitted after the regrant, in the same order as `set_desired_state`.
     module_ids.do!(|module_id| event::emit(DesiredStateChanged { entity_id, module_id, online }));

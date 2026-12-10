@@ -59,11 +59,16 @@ const EFuelStashed: vector<u8> = b"Power grid still holds stashed fuel of uninst
 #[error(code = 15)]
 const EWouldOverload: vector<u8> =
     b"Desired Firm power would exceed the online generators' output and trip the grid";
+#[error(code = 16)]
+const EDuplicateModule: vector<u8> = b"Module is listed more than once";
 
 // === Constants ===
 
 const VERSION: u64 = 1;
 const NAME: vector<u8> = b"power_grid";
+/// Above this many ids, `set_modules_desired_online` walks the grid once
+/// instead of looking each id up; about where the walk gets cheaper.
+const SMALL_BATCH: u64 = 32;
 /// Cap on connected modules.
 const MAX_CONNECTED: u64 = 200;
 /// Cap on installed generators.
@@ -1450,6 +1455,39 @@ public(package) fun set_module_desired_online(grid: &mut PowerGrid, module_id: u
     grid.modules[&module_id].desired_online = online;
 }
 
+/// Set the desired state of every module in `module_ids`. Up to
+/// `SMALL_BATCH` ids, each is looked up on its own; above that, one walk over
+/// the grid with a binary search per module, O(n log k) for n connected modules
+/// and k ids instead of O(n k). Aborts if an id is listed twice or is not
+/// connected.
+public(package) fun set_modules_desired_online(
+    grid: &mut PowerGrid,
+    module_ids: &vector<u64>,
+    online: bool,
+) {
+    let mut sorted = *module_ids;
+    sorted.merge_sort_by!(|a, b| *a <= *b);
+    let count = sorted.length();
+    (count - 1).do!(|i| assert!(sorted[i] < sorted[i + 1], EDuplicateModule));
+    if (count <= SMALL_BATCH) {
+        sorted.do_ref!(|module_id| {
+            let idx = grid.modules.get_idx_opt(module_id).destroy_or!(abort EModuleNotConnected);
+            let (_, state) = grid.modules.get_entry_by_idx_mut(idx);
+            state.desired_online = online;
+        });
+        return
+    };
+    let mut matched = 0;
+    grid.modules.length().do!(|i| {
+        let (module_id, state) = grid.modules.get_entry_by_idx_mut(i);
+        if (contains_sorted(&sorted, *module_id)) {
+            state.desired_online = online;
+            matched = matched + 1;
+        };
+    });
+    assert!(matched == count, EModuleNotConnected);
+}
+
 public(package) fun manage_stash_permit(): Permit<ManageStash> {
     internal::permit<ManageStash>()
 }
@@ -1616,6 +1654,19 @@ fun offline_types(bays: &VecMap<u64, FuelBayState>): vector<u64> {
 fun fuel_left(grid: &PowerGrid, clock: &Clock): u64 {
     let (bays, _, _, _) = grid.project(clock.timestamp_ms());
     blend_bays(&bays, option::none()).quantity
+}
+
+/// Whether ascending `sorted` holds `value`, by binary search.
+fun contains_sorted(sorted: &vector<u64>, value: u64): bool {
+    let mut low = 0;
+    let mut high = sorted.length();
+    while (low < high) {
+        let mid = (low + high) / 2;
+        let at = sorted[mid];
+        if (at == value) return true;
+        if (at < value) low = mid + 1 else high = mid;
+    };
+    false
 }
 
 /// The grid at `now_ms`: its bays, whether it is on, effective capacity and each

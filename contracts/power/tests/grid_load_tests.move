@@ -873,6 +873,36 @@ fun batch_with_unknown_module_aborts() {
     abort
 }
 
+/// IDs in any order give the same result.
+#[test]
+fun batch_accepts_unordered_ids() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    install_module(&mut scenario, entity_id, MOD_E, elastic_power(DRAW), &clock);
+    set_desired_batch(&mut scenario, entity_id, vector[MOD_E, MOD_A], true, &clock);
+
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == DRAW);
+    assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == OUTPUT - DRAW);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = power_grid::EDuplicateModule)]
+fun batch_with_duplicate_id_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    set_desired_batch(&mut scenario, entity_id, vector[MOD_A, MOD_A], true, &clock);
+
+    abort
+}
+
 #[test, expected_failure(abort_code = grid_load::ENoModules)]
 fun empty_batch_aborts() {
     let mut scenario = ts::begin(admin());
