@@ -1,4 +1,4 @@
-ARG SUI_VERSION=testnet-v1.78.0
+ARG SUI_VERSION=testnet-v1.86.0
 FROM mysten/sui-tools:${SUI_VERSION} AS dependency-stage
 
 ARG PNPM_VERSION=12.10.1
