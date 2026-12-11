@@ -286,7 +286,7 @@ instead of `owner_requirement()`.
 | `CargoIn` / `CargoOut` | `deposit*` / `withdraw*` between Creations | any app |
 | `Refuel` | `deposit_fuel`, `deposit_fuel_item` | game client (sponsored) |
 | `GameCargoIn` / `GameCargoOut` | moving items between the game and the Creation | game client (sponsored) |
-| `Dock` | `entity::dock`, on the target's request | game server |
+| `Dock` | `docking::dock`, the "dock" action on the target | game client (sponsored) |
 
 ### How a check resolves
 
@@ -317,12 +317,12 @@ Abandoned Creation come first: once abandoned, anyone may use it whatever rules
 the old owner left.
 
 A rule is pushed as it is, never skipped. The game client can only build "anyone"
-(`[]`) or single-list (`[Member(manifest_id)]`) checks, so a builder rule on refuel
-or game cargo leaves that action to the owner in game; it never widens access.
+(`[]`) or single-list (`[Member(manifest_id)]`) checks, so a builder rule on refuel,
+game cargo or docking leaves that action to the owner in game; it never widens access.
 Open never covers claim or owner-only actions.
 
-`Dock` is checked on the Creation being docked to; the docking side stays
-admin-only, and `undock` needs no permission.
+`Dock` is checked on the Creation being docked to, through its "dock" action;
+the game sponsor approves the docking side. `undock` needs no permission.
 
 ### Actions
 
@@ -330,9 +330,10 @@ admin-only, and `undock` needs no permission.
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Owner                             | Choose the main manifest, point a permission or action at another manifest, set other rules, open the Creation to everyone|
 | Owner + game server               | `release`, `recall`, `abandon` (built by the game client, game-sponsored)                                                 |
+| Anyone `Dock` allows + game server | Dock through the "dock" action (game-sponsored)                                                                          |
 | Manifest author (cap holder)      | Create a manifest, rename it, add or remove members, delete it                                                            |
 | Member                            | Prove they are on a manifest with their Character's current cap                                                          |
-| Game server (admin)               | Dock (after `Dock`), undock, detach a section (fresh policy, no owner), merge, claim, delete a manifest |
+| Game server (admin)               | Force a dock (`entity::dock`), undock, detach a section (fresh policy, no owner), merge, claim, delete a manifest |
 | `entity::new`                     | Add the policy to every entity                                                                                            |
 
 Attaching a manifest, as the main one or in a rule, needs its author (cap
@@ -414,7 +415,7 @@ contract that agrees, instead of transferring the manifest cap.
 - **Grouped lists:** several named lists in one manifest, so a new owner swaps
 them all at once. Additive: lists as dynamic fields on `Manifest` and a new
 requirement type for them.
-- **Builder rules on game-client actions:** refuel and game cargo run builder
+- **Builder rules on game-client actions:** refuel, game cargo and docking run builder
 checks through PTB templates and a sponsor allowlist.
 - **A contract as owner:** a contract replaces the owner cap entirely, or keeps
 custody when a released Creation is claimed (the new cap goes back to the
@@ -422,7 +423,7 @@ contract).
 
 ## Open questions
 
-1. Builder rules on refuel and game cargo: needs the game server to sponsor
+1. Builder rules on refuel, game cargo and docking: needs the game server to sponsor
    builder calls safely (templates plus an allowlist). 
 2. Which in-game actions are shared and which are owner-only is game design's
    call. The chain only enforces sharing for actions that are on chain.

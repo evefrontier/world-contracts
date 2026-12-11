@@ -459,15 +459,7 @@ public fun assert_docked(destination: &Entity, source: ID) {
 /// Locks both and returns `(target request, chaser request)`, each admin-gated: the
 /// caller must `admin_service::verify_admin` then `complete_request` on each entity.
 public fun dock(target: &mut Entity, chaser: &mut Entity): (Request, Request) {
-    assert!(chaser.version == VERSION, EWrongVersion);
-    assert!(target.version == VERSION, EWrongVersion);
-    assert!(chaser.id.to_inner() != target.id.to_inner(), ESelfDock);
-    let target_id = target.id.to_inner();
-    let chaser_id = chaser.id.to_inner();
-    let target_docked: &mut VecSet<ID> = df::borrow_mut(&mut target.id, DockedEntitiesKey());
-    target_docked.insert(chaser_id);
-    let chaser_docked: &mut VecSet<ID> = df::borrow_mut(&mut chaser.id, DockedEntitiesKey());
-    chaser_docked.insert(target_id);
+    record_dock(target, chaser);
     target.lock();
     chaser.lock();
     (
@@ -594,6 +586,20 @@ public(package) fun locked_request(
     entity.lock();
     requires.reverse();
     request::new(option::some(entity.id.to_inner()), requires)
+}
+
+/// Record `chaser` docked at `target` on both sides. `chaser` must not be mid-request.
+public(package) fun record_dock(target: &mut Entity, chaser: &mut Entity) {
+    assert!(chaser.version == VERSION, EWrongVersion);
+    assert!(target.version == VERSION, EWrongVersion);
+    assert!(!chaser.is_locked(), ELocked);
+    let target_id = target.id.to_inner();
+    let chaser_id = chaser.id.to_inner();
+    assert!(chaser_id != target_id, ESelfDock);
+    let target_docked: &mut VecSet<ID> = df::borrow_mut(&mut target.id, DockedEntitiesKey());
+    target_docked.insert(chaser_id);
+    let chaser_docked: &mut VecSet<ID> = df::borrow_mut(&mut chaser.id, DockedEntitiesKey());
+    chaser_docked.insert(target_id);
 }
 
 /// Leave the entity with no owner: its current cap goes stale.
