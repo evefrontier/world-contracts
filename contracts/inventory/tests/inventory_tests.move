@@ -1618,6 +1618,83 @@ fun migrate_moves_inventory_with_its_items() {
     scenario.end();
 }
 
+fun migrate_many_as(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    from_id: ID,
+    to_id: ID,
+    component_ids: vector<u64>,
+) {
+    ts::next_tx(scenario, sender);
+    let mut from = ts::take_shared_by_id<Entity>(scenario, from_id);
+    let mut to = ts::take_shared_by_id<Entity>(scenario, to_id);
+    let acl = take_acl(scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    inventory::migrate_many(&mut from, &mut to, component_ids, &acl, &clock, scenario.ctx());
+    clock.destroy_for_testing();
+    ts::return_shared(acl);
+    ts::return_shared(to);
+    ts::return_shared(from);
+}
+
+/// Shared entity 1 with a powered Inventory holding 100 FUEL, and bare grid entity 2.
+fun stocked_pair(scenario: &mut ts::Scenario): (ID, ID) {
+    ts::next_tx(scenario, ADMIN);
+    let mut registry = take_registry(scenario);
+    let acl = take_acl(scenario);
+    let e = build_entity_with_inventory(scenario, &mut registry, &acl, 1, OWNER, 1000);
+    let from_id = e.id();
+    e.share();
+    ts::return_shared(acl);
+    ts::return_shared(registry);
+    configure_default_actions(scenario, from_id, OWNER);
+    power_inventory(scenario, from_id, OWNER);
+    bridge_in(scenario, from_id, OWNER, b"bridge_in", FUEL, 100, VOL);
+    (from_id, share_grid_entity(scenario, 2, b"test"))
+}
+
+#[test]
+fun migrate_many_moves_inventory_with_its_items() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let (from_id, to_id) = stocked_pair(&mut scenario);
+
+    migrate_many_as(&mut scenario, ADMIN, from_id, to_id, vector[MODULE_ID]);
+
+    assert!(event::events_by_type<item::ItemBurned>().is_empty());
+    assert!(event::events_by_type<inventory::InventoryMigrated>().length() == 1);
+    ts::next_tx(&mut scenario, ADMIN);
+    let from = ts::take_shared_by_id<Entity>(&scenario, from_id);
+    let to = ts::take_shared_by_id<Entity>(&scenario, to_id);
+    assert!(!from.has_component(MODULE_ID));
+    assert!(inv(&to).items().balance(key_of(FUEL)) == 100);
+    assert!(power_grid::power_grid(&to).module_state(MODULE_ID).desired_online());
+    assert!(!power_grid::power_grid(&from).is_module_connected(MODULE_ID));
+    ts::return_shared(from);
+    ts::return_shared(to);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = inventory::ENoInventories)]
+fun migrate_many_empty_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let (from_id, to_id) = stocked_pair(&mut scenario);
+    migrate_many_as(&mut scenario, ADMIN, from_id, to_id, vector[]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = admin_service::EUnauthorizedAdmin)]
+fun migrate_many_by_non_admin_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let (from_id, to_id) = stocked_pair(&mut scenario);
+    migrate_many_as(&mut scenario, OWNER, from_id, to_id, vector[MODULE_ID]);
+
+    abort
+}
+
 #[test, expected_failure(abort_code = inventory::EComponentMissing)]
 fun migrate_missing_inventory_aborts() {
     let mut scenario = ts::begin(ADMIN);

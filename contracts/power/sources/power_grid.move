@@ -1480,6 +1480,25 @@ public(package) fun disconnect_module(grid: &mut PowerGrid, module_id: u64) {
     grid.modules.remove(&module_id);
 }
 
+/// Disconnect every module in `module_ids` and return their states in the same
+/// order. Finds them as `module_idxs` does, then removes by index from the back
+/// so earlier indexes stay valid. Caller settles first and regrants after.
+public(package) fun disconnect_modules(
+    grid: &mut PowerGrid,
+    module_ids: &vector<u64>,
+): vector<ModuleState> {
+    let count = module_ids.length();
+    let idxs = grid.module_idxs(module_ids);
+    let mut order = vector::tabulate!(count, |i| i);
+    order.merge_sort_by!(|a, b| idxs[*a] >= idxs[*b]);
+    let mut states = vector::tabulate!(count, |_| option::none<ModuleState>());
+    order.do!(|pos| {
+        let (_, state) = grid.modules.remove_entry_by_idx(idxs[pos]);
+        states[pos].fill(state);
+    });
+    states.map!(|state| state.destroy_some())
+}
+
 public(package) fun set_module_priority(grid: &mut PowerGrid, module_id: u64, priority: u64) {
     grid.modules[&module_id].module_spec.priority = priority;
 }

@@ -171,6 +171,55 @@ public fun migrate<Module: store>(
     });
 }
 
+/// `migrate` for many modules of type `Module` at once: each keeps its spec and
+/// desired state. Each grid settles and regrants once instead of once per
+/// module. Called from the module package's own batch migrate, after it moved
+/// every component and while it still holds a request on both entities.
+public fun migrate_many<Module: store>(
+    from: &mut Entity,
+    to: &mut Entity,
+    module_ids: vector<u64>,
+    _: Permit<Module>,
+    clock: &Clock,
+) {
+    assert!(!module_ids.is_empty(), ENoModules);
+    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
+    module_ids.do_ref!(|module_id| {
+        assert!(!from.has_component(*module_id), EModuleStillInstalled);
+        assert!(to.has_component_with_type<Module>(*module_id), EModuleMissing);
+    });
+    let from_id = from.id();
+    let to_id = to.id();
+
+    let from_grid = power_grid::grid_mut(from);
+    from_grid.settle(clock);
+    let states = from_grid.disconnect_modules(&module_ids);
+    from_grid.regrant(from_id);
+
+    let to_grid = power_grid::grid_mut(to);
+    assert!(
+        to_grid.modules().length() + module_ids.length() <= power_grid::max_connected(),
+        ETooManyConnected,
+    );
+    to_grid.settle(clock);
+    module_ids.length().do!(|i| {
+        assert!(!to_grid.is_module_connected(module_ids[i]), EModuleAlreadyConnected);
+        to_grid.reconnect_module(module_ids[i], states[i]);
+    });
+    to_grid.regrant(to_id);
+
+    module_ids.length().do!(|i| {
+        let module_id = module_ids[i];
+        event::emit(ModuleDisconnected { entity_id: from_id, module_id });
+        event::emit(ModuleConnected {
+            entity_id: to_id,
+            module_id,
+            line_loss: states[i].line_loss(),
+            priority: states[i].priority(),
+        });
+    });
+}
+
 /// Move a connected module into priority group `priority`. Grants ignore it in v1.
 public fun set_priority(
     entity: &mut Entity,

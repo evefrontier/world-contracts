@@ -15,7 +15,7 @@ module inventory::inventory;
 
 use core::{
     access,
-    admin_service,
+    admin_service::{Self, AdminACL},
     component::{Self, Component},
     entity::Entity,
     request::{Request, Frame},
@@ -53,6 +53,8 @@ const EWrongVariant: vector<u8> = b"Item is not this variant";
 const EVariantWithoutType: vector<u8> = b"A rule's variant_id needs its type_id";
 #[error(code = 11)]
 const EItemVariantNotAllowed: vector<u8> = b"Item variant not permitted by the requirement";
+#[error(code = 12)]
+const ENoInventories: vector<u8> = b"No Inventories to migrate";
 
 // === Constants ===
 
@@ -232,28 +234,37 @@ public fun migrate(
     clock: &Clock,
     ctx: &mut TxContext,
 ): (Request, Request) {
-    assert!(from.has_component_with_type<Inventory>(component_id), EComponentMissing);
     assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    borrow_component(from, component_id);
-    let (inv_component, from_req) = from.uninstall<Inventory>(
-        component_id,
-        inventory_permit(),
-        ctx,
-    );
-    let name = inv_component.name();
-    let inventory = inv_component.unwrap(inventory_permit());
-    let migrated = InventoryMigrated {
-        from_entity_id: from.id(),
-        to_entity_id: to.id(),
-        component_id,
-        inventory_type_id: inventory.type_id,
-        capacity: inventory.capacity,
-        used: inventory.used,
-    };
-    let to_req = to.install(component_id, name, inventory, VERSION, inventory_permit(), ctx);
+    let (from_req, to_req) = move_component(from, to, component_id, ctx);
     grid_load::migrate<Inventory>(from, to, component_id, inventory_permit(), clock);
-    event::emit(migrated);
     (from_req, to_req)
+}
+
+/// `migrate` for many Inventories in one call, closing each admin request
+/// against `acl`: the sender must be an admin. Each grid settles and regrants
+/// once for the batch, not once per Inventory.
+public fun migrate_many(
+    from: &mut Entity,
+    to: &mut Entity,
+    component_ids: vector<u64>,
+    acl: &AdminACL,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    assert!(!component_ids.is_empty(), ENoInventories);
+    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
+    let last = component_ids.length() - 1;
+    last.do!(|i| {
+        let (from_req, to_req) = move_component(from, to, component_ids[i], ctx);
+        close_admin(from, from_req, acl, ctx);
+        close_admin(to, to_req, acl, ctx);
+    });
+    // The grids are reachable only while both entities hold a request, so the
+    // last Inventory's requests stay open for the one grid move.
+    let (from_req, to_req) = move_component(from, to, component_ids[last], ctx);
+    grid_load::migrate_many<Inventory>(from, to, component_ids, inventory_permit(), clock);
+    close_admin(from, from_req, acl, ctx);
+    close_admin(to, to_req, acl, ctx);
 }
 
 /// Game to chain bridge: mint `quantity` (base units of `variant`) into the
@@ -590,6 +601,41 @@ fun enforce_batch_rule(requirement: &Requirement, keys: &vector<VariantKey>, tot
 /// Abort unless `key` is in the entity's tenant.
 fun assert_tenant(entity: &Entity, key: VariantKey) {
     assert!(key.tenant() == entity.key().tenant(), EWrongTenant);
+}
+
+/// Move the Inventory at `component_id` from `from` to `to` with its items,
+/// leaving its grid connection to the caller. Emits `InventoryMigrated`.
+/// Returns `from`'s request, then `to`'s.
+fun move_component(
+    from: &mut Entity,
+    to: &mut Entity,
+    component_id: u64,
+    ctx: &mut TxContext,
+): (Request, Request) {
+    assert!(from.has_component_with_type<Inventory>(component_id), EComponentMissing);
+    borrow_component(from, component_id);
+    let (inv_component, from_req) = from.uninstall<Inventory>(
+        component_id,
+        inventory_permit(),
+        ctx,
+    );
+    let name = inv_component.name();
+    let inventory = inv_component.unwrap(inventory_permit());
+    event::emit(InventoryMigrated {
+        from_entity_id: from.id(),
+        to_entity_id: to.id(),
+        component_id,
+        inventory_type_id: inventory.type_id,
+        capacity: inventory.capacity,
+        used: inventory.used,
+    });
+    let to_req = to.install(component_id, name, inventory, VERSION, inventory_permit(), ctx);
+    (from_req, to_req)
+}
+
+fun close_admin(entity: &mut Entity, mut req: Request, acl: &AdminACL, ctx: &mut TxContext) {
+    admin_service::verify_admin(&mut req, acl, ctx);
+    entity.complete_request(req);
 }
 
 fun borrow_component(entity: &Entity, component_id: u64): &Component<Inventory> {
