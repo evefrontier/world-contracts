@@ -28,27 +28,18 @@ log() { echo "[integration] $*"; }
 
 RPC_WAIT_ITERATIONS="${RPC_WAIT_ITERATIONS:-120}"
 
-# Current epoch over gRPC-web (the fullnode serves no JSON-RPC since Sui 1.86).
-# Sends GetEpochRequest{read_mask:"epoch"}; fails if the node does not answer.
+# Node probes over gRPC (the fullnode serves no JSON-RPC since Sui 1.86).
+GRPC_ADDR="127.0.0.1:9000"
+
 current_epoch() {
-  local hex i=16 shift=0 val=0 b
-  hex="$(printf '\x00\x00\x00\x00\x09\x12\x07\x0a\x05epoch' \
-    | curl -sf --max-time 5 -X POST "$RPC_URL/sui.rpc.v2.LedgerService/GetEpoch" \
-      -H 'Content-Type: application/grpc-web+proto' -H 'X-Grpc-Web: 1' --data-binary @- \
-    | od -An -v -tx1 | tr -d ' \n')" || return 1
-  # Data frame: 00 <len:4> 0a <len> 08 <varint epoch>
-  [ "${hex:0:2}" = "00" ] && [ "${hex:10:2}" = "0a" ] && [ "${hex:14:2}" = "08" ] || return 1
-  while :; do
-    b=$((16#${hex:i:2}))
-    val=$((val | ((b & 0x7f) << shift)))
-    ((b & 0x80)) || break
-    i=$((i + 2))
-    shift=$((shift + 7))
-  done
-  echo "$val"
+  grpcurl -plaintext -max-time 5 "$GRPC_ADDR" sui.rpc.v2.LedgerService/GetServiceInfo \
+    | jq -er '.epoch | tonumber'
 }
 
-rpc_up() { current_epoch >/dev/null 2>&1; }
+rpc_up() {
+  grpcurl -plaintext -max-time 5 "$GRPC_ADDR" grpc.health.v1.Health/Check 2>/dev/null \
+    | grep -q '"SERVING"'
+}
 
 # Snapshot bake must reach epoch >= 1 so downstream tests that depend on
 # epoch-1 cases don't fail against a sealed epoch-0 chain.

@@ -40,9 +40,8 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      # gRPC-web (no JSON-RPC since Sui 1.86): send an empty request frame and
-      # require grpc-status 0, since gRPC errors also come back as HTTP 200.
-      test: [ "CMD-SHELL", "printf '\\0\\0\\0\\0\\0' | curl -sf -X POST -H 'Content-Type: application/grpc-web+proto' --data-binary @- http://127.0.0.1:9000/sui.rpc.v2.LedgerService/GetServiceInfo | grep -qa 'grpc-status:0'" ]
+      # gRPC health service (the fullnode serves no JSON-RPC since Sui 1.86).
+      test: [ "CMD-SHELL", "grpcurl -plaintext -max-time 4 127.0.0.1:9000 grpc.health.v1.Health/Check | grep -q '\"SERVING\"'" ]
       interval: 10s
       timeout: 5s
       retries: 5
