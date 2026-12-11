@@ -317,16 +317,12 @@ Abandoned Creation come first: once abandoned, anyone may use it whatever rules
 the old owner left.
 
 A rule is pushed as it is, never skipped. The game client can only build "anyone"
-(`[]`) or single-list (`[Member(manifest_id)]`) checks, so a builder rule on refuel
-or game cargo leaves that action to the owner in game; it never widens access.
+(`[]`) or single-list (`[Member(manifest_id)]`) checks, so a builder rule on refuel,
+game cargo or docking leaves that action to the owner in game; it never widens access.
 Open never covers claim or owner-only actions.
 
-`Dock` is checked on the Creation being docked to. The game server registers a
-"dock" admin action holding `docking::dock_requirement()` on each Creation; the
-pilot signs, `docking::dock` records both sides and then requires `Dock` and the
-game sponsor, which stands in for the docking side. The admin-signed
-`entity::dock` stays as a game-server override, and `undock` needs no permission.
-As with refuel, a builder rule on `Dock` leaves docking to the owner in game.
+`Dock` is checked on the Creation being docked to, through its "dock" action;
+the game sponsor approves the docking side. `undock` needs no permission.
 
 ### Actions
 
