@@ -317,6 +317,17 @@ fun batch_output_on_unknown_generator_aborts() {
     abort
 }
 
+#[test, expected_failure(abort_code = power_grid::EDuplicateGenerator)]
+fun batch_output_on_duplicate_generator_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    admin_set_generator_outputs(&mut scenario, entity_id, vector[0, 0], vector[DRAW, DRAW], &clock);
+
+    abort
+}
+
 #[test, expected_failure(abort_code = power_grid::EGeneratorOutputMismatch)]
 fun output_check_aborts_on_mismatch() {
     let mut scenario = ts::begin(admin());

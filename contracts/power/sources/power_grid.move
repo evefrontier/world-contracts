@@ -70,6 +70,8 @@ const EGeneratorOutputMismatch: vector<u8> =
     b"Generator's rated output differs from the expected one";
 #[error(code = 20)]
 const EGeneratorNotConnected: vector<u8> = b"Generator is not connected to this power grid";
+#[error(code = 21)]
+const EDuplicateGenerator: vector<u8> = b"Generator is listed more than once";
 
 // === Constants ===
 
@@ -1577,7 +1579,7 @@ public(package) fun set_modules_power(
 }
 
 /// Set `max_outputs[i]` on `generator_ids[i]`. A grid has few Generators, so
-/// each is looked up on its own.
+/// each is looked up on its own. Aborts if an id is listed twice.
 public(package) fun set_generators_max_output(
     grid: &mut PowerGrid,
     generator_ids: &vector<u64>,
@@ -1585,6 +1587,7 @@ public(package) fun set_generators_max_output(
 ) {
     assert!(max_outputs.length() == generator_ids.length(), ELengthMismatch);
     generator_ids.length().do!(|i| {
+        i.do!(|j| assert!(generator_ids[j] != generator_ids[i], EDuplicateGenerator));
         let idx = grid
             .generators
             .get_idx_opt(&generator_ids[i])

@@ -313,8 +313,9 @@ public fun migrate(
     ctx: &mut TxContext,
 ): (Request, Request) {
     assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    let (from_req, to_req) = migrate_inventory(from, to, component_id, ctx);
+    let (from_req, to_req, migrated) = migrate_inventory(from, to, component_id, ctx);
     grid_load::migrate<Inventory>(from, to, component_id, inventory_permit(), clock);
+    event::emit(migrated);
     (from_req, to_req)
 }
 
@@ -332,15 +333,20 @@ public fun migrate_many(
     assert!(!component_ids.is_empty(), ENoInventories);
     assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
     let last = component_ids.length() - 1;
+    let mut migrated = vector[];
     last.do!(|i| {
-        let (from_req, to_req) = migrate_inventory(from, to, component_ids[i], ctx);
+        let (from_req, to_req, event) = migrate_inventory(from, to, component_ids[i], ctx);
+        migrated.push_back(event);
         close_admin(from, from_req, acl, ctx);
         close_admin(to, to_req, acl, ctx);
     });
     // The grids are reachable only while both entities hold a request, so the
     // last Inventory's requests stay open for the one grid move.
-    let (from_req, to_req) = migrate_inventory(from, to, component_ids[last], ctx);
+    let (from_req, to_req, event) = migrate_inventory(from, to, component_ids[last], ctx);
+    migrated.push_back(event);
     grid_load::migrate_many<Inventory>(from, to, component_ids, inventory_permit(), clock);
+    // After the grid's events, as in `migrate`.
+    migrated.do!(|event| event::emit(event));
     close_admin(from, from_req, acl, ctx);
     close_admin(to, to_req, acl, ctx);
 }
@@ -682,14 +688,14 @@ fun assert_tenant(entity: &Entity, key: VariantKey) {
 }
 
 /// Move the Inventory at `component_id` from `from` to `to` with its items,
-/// leaving its grid connection to the caller. Emits `InventoryMigrated`.
-/// Returns `from`'s request, then `to`'s.
+/// leaving its grid connection to the caller. Returns `from`'s request, `to`'s,
+/// and the `InventoryMigrated` event for the caller to emit after the grid move.
 fun migrate_inventory(
     from: &mut Entity,
     to: &mut Entity,
     component_id: u64,
     ctx: &mut TxContext,
-): (Request, Request) {
+): (Request, Request, InventoryMigrated) {
     assert!(from.has_component_with_type<Inventory>(component_id), EComponentMissing);
     borrow_component(from, component_id);
     let (inv_component, from_req) = from.uninstall<Inventory>(
@@ -699,16 +705,16 @@ fun migrate_inventory(
     );
     let name = inv_component.name();
     let inventory = inv_component.unwrap(inventory_permit());
-    event::emit(InventoryMigrated {
+    let migrated = InventoryMigrated {
         from_entity_id: from.id(),
         to_entity_id: to.id(),
         component_id,
         inventory_type_id: inventory.type_id,
         capacity: inventory.capacity,
         used: inventory.used,
-    });
+    };
     let to_req = to.install(component_id, name, inventory, VERSION, inventory_permit(), ctx);
-    (from_req, to_req)
+    (from_req, to_req, migrated)
 }
 
 fun close_admin(entity: &mut Entity, mut req: Request, acl: &AdminACL, ctx: &mut TxContext) {

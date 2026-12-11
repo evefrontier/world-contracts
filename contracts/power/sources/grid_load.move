@@ -306,7 +306,8 @@ public fun set_desired_state(
 /// Set the desired state of several connected modules in one request, under
 /// the same action and permission as `set_desired_state`. The grid settles and
 /// regrants once for the whole batch, so the end state matches one call per
-/// module while the cost grows with modules plus switches, not their product.
+/// module. Up to 32 ids each is looked up on its own; above that the grid is
+/// walked once, so the cost grows as about n log k, not n × k.
 public fun set_desired_states(
     entity: &mut Entity,
     req: &mut Request,
