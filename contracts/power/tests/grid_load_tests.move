@@ -18,6 +18,7 @@ use power::{
         power_up,
         projected,
         set_desired,
+        set_desired_batch,
         set_priority,
         setup_entity,
         settled_fuel,
@@ -808,6 +809,128 @@ fun switch_on_without_fuel_trips_and_reads_no_fuel() {
 
     clock.destroy_for_testing();
     scenario.end();
+}
+
+// === Batch desired state ===
+
+/// One batch call gives the same grants as one call per module.
+#[test]
+fun batch_matches_single_calls() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    install_module(&mut scenario, entity_id, MOD_E, elastic_power(DRAW), &clock);
+    set_desired_batch(&mut scenario, entity_id, vector[MOD_A, MOD_E], true, &clock);
+
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == DRAW);
+    assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == OUTPUT - DRAW);
+    let (_, desired_a, _) = module_flags(&mut scenario, entity_id, MOD_A);
+    let (_, desired_e, _) = module_flags(&mut scenario, entity_id, MOD_E);
+    assert!(desired_a && desired_e);
+
+    set_desired_batch(&mut scenario, entity_id, vector[MOD_A, MOD_E], false, &clock);
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == 0);
+    assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == 0);
+    let (_, desired_a, _) = module_flags(&mut scenario, entity_id, MOD_A);
+    let (_, desired_e, _) = module_flags(&mut scenario, entity_id, MOD_E);
+    assert!(!desired_a && !desired_e);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// A batch whose Firm need exceeds capacity trips the grid, as single calls do.
+#[test]
+fun batch_firm_over_capacity_trips() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    install_module(&mut scenario, entity_id, MOD_B, firm_power(DRAW), &clock);
+    set_desired_batch(&mut scenario, entity_id, vector[MOD_A, MOD_B], true, &clock);
+
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == 0);
+    assert!(draw(&mut scenario, entity_id, MOD_B, &clock) == 0);
+    assert!(!power_grid_on(&mut scenario, entity_id));
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// A batch naming a module that is not connected aborts as a whole.
+#[test, expected_failure(abort_code = power_grid::EModuleNotConnected)]
+fun batch_with_unknown_module_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    set_desired_batch(&mut scenario, entity_id, vector[MOD_A, MOD_B], true, &clock);
+
+    abort
+}
+
+/// IDs in any order give the same result.
+#[test]
+fun batch_accepts_unordered_ids() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    install_module(&mut scenario, entity_id, MOD_E, elastic_power(DRAW), &clock);
+    set_desired_batch(&mut scenario, entity_id, vector[MOD_E, MOD_A], true, &clock);
+
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == DRAW);
+    assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == OUTPUT - DRAW);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = power_grid::EDuplicateModule)]
+fun batch_with_duplicate_id_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    set_desired_batch(&mut scenario, entity_id, vector[MOD_A, MOD_A], true, &clock);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = grid_load::ENoModules)]
+fun empty_batch_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    set_desired_batch(&mut scenario, entity_id, vector[], true, &clock);
+
+    abort
+}
+
+/// Only the owner can set desired states in a batch.
+#[test, expected_failure(abort_code = core::request::ERequestNotComplete)]
+fun batch_by_non_owner_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+
+    grid_scenario::as_stranger!(
+        &mut scenario,
+        entity_id,
+        grid_scenario::operate_action_name(),
+        |entity, req| grid_load::set_desired_states(entity, req, vector[MOD_A], true, &clock),
+    );
+
+    abort
 }
 
 // === Access ===

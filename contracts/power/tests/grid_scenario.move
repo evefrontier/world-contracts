@@ -522,6 +522,22 @@ public fun set_desired(
     );
 }
 
+/// OWNER sets the desired state of every module in `module_ids` in one request.
+public fun set_desired_batch(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    module_ids: vector<u64>,
+    online: bool,
+    clock: &Clock,
+) {
+    as_owner!(
+        scenario,
+        entity_id,
+        OPERATE,
+        |entity, req| grid_load::set_desired_states(entity, req, module_ids, online, clock),
+    );
+}
+
 /// OWNER moves `module_id` into a priority group.
 public fun set_priority(
     scenario: &mut ts::Scenario,
@@ -1413,6 +1429,56 @@ public fun admin_set_power_spec(
     let acl = take_acl(scenario);
     let mut req = entity.interact(string::utf8(SET_POWER_SPEC), scenario.ctx());
     grid_load::admin_set_power_spec(&mut entity, &mut req, module_id, power_req, draw_kind, clock);
+    close_admin(&mut entity, req, &acl, scenario.ctx());
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// ADMIN sets many modules' power specs in one request through the admin action.
+public fun admin_set_power_specs(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    module_ids: vector<u64>,
+    power_reqs: vector<u64>,
+    firms: vector<bool>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = entity.interact(string::utf8(SET_POWER_SPEC), scenario.ctx());
+    grid_load::admin_set_power_specs(
+        &mut entity,
+        &mut req,
+        module_ids,
+        power_reqs,
+        firms,
+        clock,
+    );
+    close_admin(&mut entity, req, &acl, scenario.ctx());
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// ADMIN sets many Generators' rated outputs in one request; `indexes` as for `generator_id`.
+public fun admin_set_generator_outputs(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    indexes: vector<u64>,
+    max_outputs: vector<u64>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = entity.interact(string::utf8(SET_GENERATOR_OUTPUT), scenario.ctx());
+    grid_generator::admin_set_generator_outputs(
+        &mut entity,
+        &mut req,
+        indexes.map!(|i| generator_id(i)),
+        max_outputs,
+        clock,
+    );
     close_admin(&mut entity, req, &acl, scenario.ctx());
     ts::return_shared(acl);
     ts::return_shared(entity);

@@ -3,7 +3,12 @@
 /// power grid; uninstalling disconnects it.
 module generic_module::generic_module;
 
-use core::{component::{Self, Component}, entity::Entity, request::Request};
+use core::{
+    admin_service::{Self, AdminACL},
+    component::{Self, Component},
+    entity::Entity,
+    request::Request
+};
 use power::{grid_load, power_grid::{Self, DrawKind}};
 use std::{internal::Permit, string::String};
 use sui::clock::Clock;
@@ -17,6 +22,10 @@ const EModuleMissing: vector<u8> = b"Generic module is not installed on this ent
 #[error(code = 2)]
 const EWrongTenant: vector<u8> =
     b"Generic modules can only move between entities of the same tenant";
+#[error(code = 3)]
+const ENoModules: vector<u8> = b"No generic modules given";
+#[error(code = 4)]
+const ELengthMismatch: vector<u8> = b"Install arguments differ in length";
 
 // === Constants ===
 
@@ -72,6 +81,70 @@ public fun install(
     req
 }
 
+/// `install` for many generic modules in one call: entry `i` of each vector
+/// describes module `component_ids[i]`, and `firms[i]` picks a Firm draw over
+/// Elastic. Closes each admin request against `acl`, so the sender must be an
+/// admin. The grid settles and regrants once for the batch.
+public fun install_many(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    type_ids: vector<u64>,
+    names: vector<Option<String>>,
+    datas: vector<vector<u8>>,
+    power_reqs: vector<u64>,
+    firms: vector<bool>,
+    priorities: vector<u64>,
+    line_losses: vector<u64>,
+    onlines: vector<bool>,
+    acl: &AdminACL,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    let count = component_ids.length();
+    assert!(count > 0, ENoModules);
+    assert!(
+        type_ids.length() == count && names.length() == count && datas.length() == count
+            && power_reqs.length() == count && firms.length() == count
+            && priorities.length() == count && line_losses.length() == count
+            && onlines.length() == count,
+        ELengthMismatch,
+    );
+    let mut datas = datas;
+    datas.reverse();
+    let mut last_req = option::none();
+    count.do!(|i| {
+        let req = entity.install(
+            component_ids[i],
+            names[i],
+            GenericModule { type_id: type_ids[i], data: datas.pop_back() },
+            VERSION,
+            generic_module_permit(),
+            ctx,
+        );
+        // The grid is reachable only while the entity holds a request, so the
+        // last one stays open for the one grid connect.
+        if (i + 1 < count) close_admin(entity, req, acl, ctx) else last_req.fill(req);
+    });
+    let specs = vector::tabulate!(
+        count,
+        |i| power_grid::module_power_spec(
+            power_reqs[i],
+            power_grid::draw_kind_of(firms[i]),
+            priorities[i],
+            line_losses[i],
+        ),
+    );
+    grid_load::connect_many<GenericModule>(
+        entity,
+        component_ids,
+        specs,
+        onlines,
+        generic_module_permit(),
+        clock,
+    );
+    close_admin(entity, last_req.destroy_some(), acl, ctx);
+}
+
 /// Move the generic module at `component_id` from `from` to `to` with its data,
 /// and its grid connection with it. Admin-gated: returns `from`'s request,
 /// then `to`'s.
@@ -82,18 +155,43 @@ public fun migrate(
     clock: &Clock,
     ctx: &mut TxContext,
 ): (Request, Request) {
-    borrow_module(from, component_id);
     assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    let (c, from_req) = from.uninstall<GenericModule>(
-        component_id,
-        generic_module_permit(),
-        ctx,
-    );
-    let name = c.name();
-    let generic = c.unwrap(generic_module_permit());
-    let to_req = to.install(component_id, name, generic, VERSION, generic_module_permit(), ctx);
+    let (from_req, to_req) = migrate_module(from, to, component_id, ctx);
     grid_load::migrate<GenericModule>(from, to, component_id, generic_module_permit(), clock);
     (from_req, to_req)
+}
+
+/// `migrate` for many generic modules in one call, closing each admin request
+/// against `acl`: the sender must be an admin. Each grid settles and regrants
+/// once for the batch, not once per module.
+public fun migrate_many(
+    from: &mut Entity,
+    to: &mut Entity,
+    component_ids: vector<u64>,
+    acl: &AdminACL,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    assert!(!component_ids.is_empty(), ENoModules);
+    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
+    let last = component_ids.length() - 1;
+    last.do!(|i| {
+        let (from_req, to_req) = migrate_module(from, to, component_ids[i], ctx);
+        close_admin(from, from_req, acl, ctx);
+        close_admin(to, to_req, acl, ctx);
+    });
+    // The grids are reachable only while both entities hold a request, so the
+    // last module's requests stay open for the one grid move.
+    let (from_req, to_req) = migrate_module(from, to, component_ids[last], ctx);
+    grid_load::migrate_many<GenericModule>(
+        from,
+        to,
+        component_ids,
+        generic_module_permit(),
+        clock,
+    );
+    close_admin(from, from_req, acl, ctx);
+    close_admin(to, to_req, acl, ctx);
 }
 
 /// Uninstall a generic module and disconnect it from the power grid.
@@ -137,6 +235,31 @@ public fun name(entity: &Entity, component_id: u64): Option<String> {
 }
 
 // === Private Functions ===
+
+/// Move the component at `component_id` from `from` to `to`, leaving its grid
+/// connection to the caller. Returns `from`'s request, then `to`'s.
+fun migrate_module(
+    from: &mut Entity,
+    to: &mut Entity,
+    component_id: u64,
+    ctx: &mut TxContext,
+): (Request, Request) {
+    borrow_module(from, component_id);
+    let (c, from_req) = from.uninstall<GenericModule>(
+        component_id,
+        generic_module_permit(),
+        ctx,
+    );
+    let name = c.name();
+    let generic = c.unwrap(generic_module_permit());
+    let to_req = to.install(component_id, name, generic, VERSION, generic_module_permit(), ctx);
+    (from_req, to_req)
+}
+
+fun close_admin(entity: &mut Entity, mut req: Request, acl: &AdminACL, ctx: &mut TxContext) {
+    admin_service::verify_admin(&mut req, acl, ctx);
+    entity.complete_request(req);
+}
 
 fun borrow_module(entity: &Entity, component_id: u64): &Component<GenericModule> {
     assert!(entity.has_component_with_type<GenericModule>(component_id), EModuleMissing);

@@ -40,6 +40,8 @@ const EModuleStillInstalled: vector<u8> =
 const EWrongTenant: vector<u8> = b"Modules can only move between entities of the same tenant";
 #[error(code = 9)]
 const EModuleOff: vector<u8> = b"Module needs no power but is not online";
+#[error(code = 10)]
+const ENoModules: vector<u8> = b"No modules to set";
 
 // === Structs ===
 
@@ -112,6 +114,42 @@ public fun connect<Module: store>(
     if (online) event::emit(DesiredStateChanged { entity_id, module_id, online });
 }
 
+/// `connect` for many installed modules of type `Module`: the grid settles and
+/// regrants once. Called from the module package's own batch install while it
+/// still holds a request on `entity`.
+public fun connect_many<Module: store>(
+    entity: &mut Entity,
+    module_ids: vector<u64>,
+    module_specs: vector<ModulePowerSpec>,
+    onlines: vector<bool>,
+    _: Permit<Module>,
+    clock: &Clock,
+) {
+    assert!(!module_ids.is_empty(), ENoModules);
+    module_ids.do_ref!(|id| assert!(entity.has_component_with_type<Module>(*id), EModuleMissing));
+    let entity_id = entity.id();
+    let grid = power_grid::grid_mut(entity);
+    assert!(
+        grid.modules().length() + module_ids.length() <= power_grid::max_connected(),
+        ETooManyConnected,
+    );
+    // VecMap::insert aborts on a duplicate key, already connected or repeated in the batch.
+    module_ids.do_ref!(|id| assert!(!grid.is_module_connected(*id), EModuleAlreadyConnected));
+    grid.settle(clock);
+    grid.connect_modules(&module_ids, &module_specs, &onlines);
+    grid.regrant(entity_id);
+    module_ids.length().do!(|i| {
+        let module_id = module_ids[i];
+        event::emit(ModuleConnected {
+            entity_id,
+            module_id,
+            line_loss: module_specs[i].spec_line_loss(),
+            priority: module_specs[i].spec_priority(),
+        });
+        if (onlines[i]) event::emit(DesiredStateChanged { entity_id, module_id, online: true });
+    });
+}
+
 /// Disconnect a module from the grid, releasing its grant. Called from the module's
 /// own uninstall, after `entity.uninstall`. The other modules regrant.
 public fun disconnect<Module: store>(
@@ -169,6 +207,55 @@ public fun migrate<Module: store>(
     });
 }
 
+/// `migrate` for many modules of type `Module` at once: each keeps its spec and
+/// desired state. Each grid settles and regrants once instead of once per
+/// module. Called from the module package's own batch migrate, after it moved
+/// every component and while it still holds a request on both entities.
+public fun migrate_many<Module: store>(
+    from: &mut Entity,
+    to: &mut Entity,
+    module_ids: vector<u64>,
+    _: Permit<Module>,
+    clock: &Clock,
+) {
+    assert!(!module_ids.is_empty(), ENoModules);
+    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
+    module_ids.do_ref!(|module_id| {
+        assert!(!from.has_component(*module_id), EModuleStillInstalled);
+        assert!(to.has_component_with_type<Module>(*module_id), EModuleMissing);
+    });
+    let from_id = from.id();
+    let to_id = to.id();
+
+    let from_grid = power_grid::grid_mut(from);
+    from_grid.settle(clock);
+    let states = from_grid.disconnect_modules(&module_ids);
+    from_grid.regrant(from_id);
+
+    let to_grid = power_grid::grid_mut(to);
+    assert!(
+        to_grid.modules().length() + module_ids.length() <= power_grid::max_connected(),
+        ETooManyConnected,
+    );
+    to_grid.settle(clock);
+    module_ids.length().do!(|i| {
+        assert!(!to_grid.is_module_connected(module_ids[i]), EModuleAlreadyConnected);
+        to_grid.reconnect_module(module_ids[i], states[i]);
+    });
+    to_grid.regrant(to_id);
+
+    module_ids.length().do!(|i| {
+        let module_id = module_ids[i];
+        event::emit(ModuleDisconnected { entity_id: from_id, module_id });
+        event::emit(ModuleConnected {
+            entity_id: to_id,
+            module_id,
+            line_loss: states[i].line_loss(),
+            priority: states[i].priority(),
+        });
+    });
+}
+
 /// Move a connected module into priority group `priority`. Grants ignore it in v1.
 public fun set_priority(
     entity: &mut Entity,
@@ -216,6 +303,34 @@ public fun set_desired_state(
     req.enqueue(frame);
 }
 
+/// Set the desired state of several connected modules in one request, under
+/// the same action and permission as `set_desired_state`. The grid settles and
+/// regrants once for the whole batch, so the end state matches one call per
+/// module. Up to 32 ids each is looked up on its own; above that the grid is
+/// walked once, so the cost grows as about n log k, not n × k.
+public fun set_desired_states(
+    entity: &mut Entity,
+    req: &mut Request,
+    module_ids: vector<u64>,
+    online: bool,
+    clock: &Clock,
+) {
+    assert!(!module_ids.is_empty(), ENoModules);
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::operate_grid_permit(),
+    );
+    grid.settle(clock);
+    grid.set_modules_desired_online(&module_ids, online);
+    grid.regrant(entity_id);
+    // Emitted after the regrant, in the same order as `set_desired_state`.
+    module_ids.do!(|module_id| event::emit(DesiredStateChanged { entity_id, module_id, online }));
+    frame.require(access::requirement<OperateModule>());
+    req.enqueue(frame);
+}
+
 /// Change a connected module's `power_req` and `draw_kind`, keeping its
 /// priority, line loss and desired state. Works while the module is online. The
 /// grid regrants: like `set_desired_state`, a Firm draw above capacity trips it
@@ -241,6 +356,43 @@ public fun admin_set_power_spec(
     grid.set_module_power(module_id, power_req, draw_kind);
     grid.regrant(entity_id);
     event::emit(PowerSpecChanged { entity_id, entity_key, module_id, power_req, draw_kind });
+    frame.require(admin_service::admin_requirement());
+    req.enqueue(frame);
+}
+
+/// `admin_set_power_spec` for many modules in one request, under the same
+/// action: `power_reqs[i]` and `firms[i]` (Firm when true) go to `module_ids[i]`. The grid
+/// settles and regrants once.
+public fun admin_set_power_specs(
+    entity: &mut Entity,
+    req: &mut Request,
+    module_ids: vector<u64>,
+    power_reqs: vector<u64>,
+    firms: vector<bool>,
+    clock: &Clock,
+) {
+    assert!(!module_ids.is_empty(), ENoModules);
+    let entity_id = entity.id();
+    let entity_key = entity.key();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_power_spec_permit(),
+    );
+    grid.settle(clock);
+    grid.set_modules_power(&module_ids, &power_reqs, &firms);
+    grid.regrant(entity_id);
+    module_ids
+        .length()
+        .do!(
+            |i| event::emit(PowerSpecChanged {
+                entity_id,
+                entity_key,
+                module_id: module_ids[i],
+                power_req: power_reqs[i],
+                draw_kind: power_grid::draw_kind_of(firms[i]),
+            }),
+        );
     frame.require(admin_service::admin_requirement());
     req.enqueue(frame);
 }

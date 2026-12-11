@@ -59,13 +59,29 @@ const EFuelStashed: vector<u8> = b"Power grid still holds stashed fuel of uninst
 #[error(code = 15)]
 const EWouldOverload: vector<u8> =
     b"Desired Firm power would exceed the online generators' output and trip the grid";
+#[error(code = 16)]
+const EDuplicateModule: vector<u8> = b"Module is listed more than once";
+#[error(code = 17)]
+const ELengthMismatch: vector<u8> = b"Batch argument vectors differ in length";
+#[error(code = 18)]
+const EModuleSpecMismatch: vector<u8> = b"Module's power spec differs from the expected one";
+#[error(code = 19)]
+const EGeneratorOutputMismatch: vector<u8> =
+    b"Generator's rated output differs from the expected one";
+#[error(code = 20)]
+const EGeneratorNotConnected: vector<u8> = b"Generator is not connected to this power grid";
+#[error(code = 21)]
+const EDuplicateGenerator: vector<u8> = b"Generator is listed more than once";
 
 // === Constants ===
 
 const VERSION: u64 = 1;
 const NAME: vector<u8> = b"power_grid";
+/// Above this many ids, `set_modules_desired_online` walks the grid once
+/// instead of looking each id up; about where the walk gets cheaper.
+const SMALL_BATCH: u64 = 32;
 /// Cap on connected modules.
-const MAX_CONNECTED: u64 = 100;
+const MAX_CONNECTED: u64 = 200;
 /// Cap on installed generators.
 const MAX_GENERATORS: u64 = 100;
 /// Cap on fuel bays fitted plus stashed on one grid. Uninstalling or refitting a
@@ -555,6 +571,11 @@ public fun firm(): DrawKind { DrawKind::Firm }
 /// Elastic: up to the ask, from what is left.
 public fun elastic(): DrawKind { DrawKind::Elastic }
 
+/// `Firm` if `firm`, else `Elastic`: lets a PTB pass draw kinds as plain bools.
+public fun draw_kind_of(firm: bool): DrawKind {
+    if (firm) DrawKind::Firm else DrawKind::Elastic
+}
+
 // === View Functions ===
 
 /// Borrow the installed grid. Aborts if missing.
@@ -566,6 +587,41 @@ public fun power_grid(entity: &Entity): &PowerGrid {
     );
     assert!(component::version(grid_component) == VERSION, EWrongVersion);
     grid_component.inner()
+}
+
+/// Abort unless each of `module_ids` needs `power_reqs[i]` and is Firm exactly
+/// when `firms[i]`: one call to check what a caller read before it writes.
+public fun assert_module_specs(
+    entity: &Entity,
+    module_ids: vector<u64>,
+    power_reqs: vector<u64>,
+    firms: vector<bool>,
+) {
+    let count = module_ids.length();
+    assert!(power_reqs.length() == count && firms.length() == count, ELengthMismatch);
+    let grid = power_grid(entity);
+    let idxs = grid.module_idxs(&module_ids);
+    count.do!(|i| {
+        let (_, state) = grid.modules.get_entry_by_idx(idxs[i]);
+        let spec = &state.module_spec;
+        let firm = spec.draw_kind == DrawKind::Firm;
+        assert!(spec.power_req == power_reqs[i] && firm == firms[i], EModuleSpecMismatch);
+    });
+}
+
+/// Abort unless each of `generator_ids` is rated `max_outputs[i]`.
+public fun assert_generator_outputs(
+    entity: &Entity,
+    generator_ids: vector<u64>,
+    max_outputs: vector<u64>,
+) {
+    assert!(max_outputs.length() == generator_ids.length(), ELengthMismatch);
+    let grid = power_grid(entity);
+    generator_ids.length().do!(|i| {
+        let id = &generator_ids[i];
+        assert!(grid.generators.contains(id), EGeneratorNotConnected);
+        assert!(grid.generators[id].max_output_mw == max_outputs[i], EGeneratorOutputMismatch);
+    });
 }
 
 /// An installed Generator's state.
@@ -1187,6 +1243,9 @@ public(package) fun grid_mut(entity: &mut Entity): &mut PowerGrid {
 /// for every net move, including a run-out's.
 public(package) fun settle(grid: &mut PowerGrid, clock: &Clock) {
     let now_ms = clock.timestamp_ms();
+    // Nothing burns without elapsed time, so a second settle in the same
+    // transaction is a no-op; skip its walk over every module.
+    if (now_ms <= grid.last_settled_ms) return;
     let (bays, on, _, _) = grid.project(now_ms);
     grid.bays = bays;
     grid.last_settled_ms = now_ms.max(grid.last_settled_ms);
@@ -1424,8 +1483,51 @@ public(package) fun reconnect_module(grid: &mut PowerGrid, module_id: u64, state
         );
 }
 
+/// Connect each of `module_ids` with its spec, desired `onlines[i]`. Caller
+/// checks the connected cap, settles first and regrants after.
+public(package) fun connect_modules(
+    grid: &mut PowerGrid,
+    module_ids: &vector<u64>,
+    module_specs: &vector<ModulePowerSpec>,
+    onlines: &vector<bool>,
+) {
+    let count = module_ids.length();
+    assert!(module_specs.length() == count && onlines.length() == count, ELengthMismatch);
+    count.do!(|i| {
+        grid
+            .modules
+            .insert(
+                module_ids[i],
+                ModuleState {
+                    module_spec: module_specs[i],
+                    desired_online: onlines[i],
+                    active_draw_at_last_settled: 0,
+                },
+            );
+    });
+}
+
 public(package) fun disconnect_module(grid: &mut PowerGrid, module_id: u64) {
     grid.modules.remove(&module_id);
+}
+
+/// Disconnect every module in `module_ids` and return their states in the same
+/// order. Finds them as `module_idxs` does, then removes by index from the back
+/// so earlier indexes stay valid. Caller settles first and regrants after.
+public(package) fun disconnect_modules(
+    grid: &mut PowerGrid,
+    module_ids: &vector<u64>,
+): vector<ModuleState> {
+    let count = module_ids.length();
+    let idxs = grid.module_idxs(module_ids);
+    let mut order = vector::tabulate!(count, |i| i);
+    order.merge_sort_by!(|a, b| idxs[*a] >= idxs[*b]);
+    let mut states = vector::tabulate!(count, |_| option::none<ModuleState>());
+    order.do!(|pos| {
+        let (_, state) = grid.modules.remove_entry_by_idx(idxs[pos]);
+        states[pos].fill(state);
+    });
+    states.map!(|state| state.destroy_some())
 }
 
 public(package) fun set_module_priority(grid: &mut PowerGrid, module_id: u64, priority: u64) {
@@ -1445,6 +1547,54 @@ public(package) fun set_module_power(
 
 public(package) fun set_module_desired_online(grid: &mut PowerGrid, module_id: u64, online: bool) {
     grid.modules[&module_id].desired_online = online;
+}
+
+/// Set the desired state of every module in `module_ids`. See `module_idxs`.
+public(package) fun set_modules_desired_online(
+    grid: &mut PowerGrid,
+    module_ids: &vector<u64>,
+    online: bool,
+) {
+    grid.module_idxs(module_ids).do!(|idx| {
+        let (_, state) = grid.modules.get_entry_by_idx_mut(idx);
+        state.desired_online = online;
+    });
+}
+
+/// Set `power_reqs[i]` and `draw_kinds[i]` on `module_ids[i]`. See `module_idxs`.
+public(package) fun set_modules_power(
+    grid: &mut PowerGrid,
+    module_ids: &vector<u64>,
+    power_reqs: &vector<u64>,
+    firms: &vector<bool>,
+) {
+    let count = module_ids.length();
+    assert!(power_reqs.length() == count && firms.length() == count, ELengthMismatch);
+    let idxs = grid.module_idxs(module_ids);
+    count.do!(|i| {
+        let (_, state) = grid.modules.get_entry_by_idx_mut(idxs[i]);
+        state.module_spec.power_req = power_reqs[i];
+        state.module_spec.draw_kind = draw_kind_of(firms[i]);
+    });
+}
+
+/// Set `max_outputs[i]` on `generator_ids[i]`. A grid has few Generators, so
+/// each is looked up on its own. Aborts if an id is listed twice.
+public(package) fun set_generators_max_output(
+    grid: &mut PowerGrid,
+    generator_ids: &vector<u64>,
+    max_outputs: &vector<u64>,
+) {
+    assert!(max_outputs.length() == generator_ids.length(), ELengthMismatch);
+    generator_ids.length().do!(|i| {
+        i.do!(|j| assert!(generator_ids[j] != generator_ids[i], EDuplicateGenerator));
+        let idx = grid
+            .generators
+            .get_idx_opt(&generator_ids[i])
+            .destroy_or!(abort EGeneratorNotConnected);
+        let (_, state) = grid.generators.get_entry_by_idx_mut(idx);
+        state.max_output_mw = max_outputs[i];
+    });
 }
 
 public(package) fun manage_stash_permit(): Permit<ManageStash> {
@@ -1613,6 +1763,49 @@ fun offline_types(bays: &VecMap<u64, FuelBayState>): vector<u64> {
 fun fuel_left(grid: &PowerGrid, clock: &Clock): u64 {
     let (bays, _, _, _) = grid.project(clock.timestamp_ms());
     blend_bays(&bays, option::none()).quantity
+}
+
+/// Position of `value` in ascending `sorted`, by binary search.
+fun find_sorted(sorted: &vector<u64>, value: u64): Option<u64> {
+    let mut low = 0;
+    let mut high = sorted.length();
+    while (low < high) {
+        let mid = (low + high) / 2;
+        let at = sorted[mid];
+        if (at == value) return option::some(mid);
+        if (at < value) low = mid + 1 else high = mid;
+    };
+    option::none()
+}
+
+/// The grid index of each of `module_ids`, in the same order. Up to
+/// `SMALL_BATCH` ids, each is looked up on its own; above that, one walk over
+/// the grid with a binary search per module, O(n log k) for n connected modules
+/// and k ids instead of O(n k). Aborts if an id is listed twice or is not
+/// connected.
+fun module_idxs(grid: &PowerGrid, module_ids: &vector<u64>): vector<u64> {
+    let count = module_ids.length();
+    // Positions of `module_ids`, ordered by id.
+    let mut order = vector::tabulate!(count, |i| i);
+    order.merge_sort_by!(|a, b| module_ids[*a] <= module_ids[*b]);
+    let sorted = order.map_ref!(|pos| module_ids[*pos]);
+    if (count > 1) (count - 1).do!(|i| assert!(sorted[i] < sorted[i + 1], EDuplicateModule));
+    if (count <= SMALL_BATCH) {
+        return module_ids.map_ref!(|module_id| {
+            grid.modules.get_idx_opt(module_id).destroy_or!(abort EModuleNotConnected)
+        })
+    };
+    let mut idxs = vector::tabulate!(count, |_| 0);
+    let mut matched = 0;
+    grid.modules.length().do!(|i| {
+        let (module_id, _) = grid.modules.get_entry_by_idx(i);
+        find_sorted(&sorted, *module_id).do!(|at| {
+            *&mut idxs[order[at]] = i;
+            matched = matched + 1;
+        });
+    });
+    assert!(matched == count, EModuleNotConnected);
+    idxs
 }
 
 /// The grid at `now_ms`: its bays, whether it is on, effective capacity and each
