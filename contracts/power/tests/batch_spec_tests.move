@@ -128,7 +128,7 @@ fun batch_sets_each_spec() {
         entity_id,
         vector[MOD_B, MOD_A],
         vector[DRAW, LOWERED],
-        vector[power_grid::elastic(), power_grid::firm()],
+        vector[false, true],
         &clock,
     );
 
@@ -154,7 +154,7 @@ fun large_batch_sets_each_spec() {
     let mut reversed = ids;
     reversed.reverse();
     let reqs = reversed.map_ref!(|id| *id - MANY_BASE + 1);
-    let kinds = vector::tabulate!(MANY, |_| power_grid::elastic());
+    let kinds = vector::tabulate!(MANY, |_| false);
 
     admin_set_power_specs(&mut scenario, entity_id, reversed, reqs, kinds, &clock);
 
@@ -180,7 +180,7 @@ fun batch_specs_length_mismatch_aborts() {
         entity_id,
         vector[MOD_A],
         vector[DRAW, DRAW],
-        vector[power_grid::firm()],
+        vector[true],
         &clock,
     );
 

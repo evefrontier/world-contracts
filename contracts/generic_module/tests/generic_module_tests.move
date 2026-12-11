@@ -428,6 +428,125 @@ fun migrate_moves_module_with_its_data_and_power() {
     scenario.end();
 }
 
+/// `sender` installs `count` generic modules on `entity_id` in one batch, ids from
+/// `first`, data `[id % 256]`; even ones Firm and desired online.
+fun install_batch_as(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    ids: vector<u64>,
+    datas: vector<vector<u8>>,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let n = ids.length();
+    generic_module::install_many(
+        &mut entity,
+        ids,
+        vector::tabulate!(n, |i| TYPE_ID + i),
+        vector::tabulate!(n, |_| option::some(module_name())),
+        datas,
+        vector::tabulate!(n, |_| DRAW),
+        vector::tabulate!(n, |i| i % 2 == 0),
+        vector::tabulate!(n, |_| 0),
+        vector::tabulate!(n, |_| 0),
+        vector::tabulate!(n, |i| i % 2 == 0),
+        &acl,
+        &clock,
+        scenario.ctx(),
+    );
+    clock.destroy_for_testing();
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+fun batch_ids(count: u64): vector<u64> { vector::tabulate!(count, |i| 0x200 + i) }
+
+fun batch_datas(count: u64): vector<vector<u8>> { vector::tabulate!(count, |i| vector[i as u8]) }
+
+/// Every module lands with its own type, data, spec and desired state.
+#[test]
+fun install_many_installs_each_module() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    let ids = batch_ids(40);
+
+    install_batch_as(&mut scenario, @0xA, entity_id, ids, batch_datas(40));
+
+    ts::next_tx(&mut scenario, @0xA);
+    let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+    let grid = power_grid::power_grid(&entity);
+    assert!(grid.modules().length() == 40);
+    40u64.do!(|i| {
+        let id = ids[i];
+        assert!(generic_module::type_id(&entity, id) == TYPE_ID + i);
+        assert!(generic_module::data(&entity, id) == vector[i as u8]);
+        assert!(generic_module::name(&entity, id) == option::some(module_name()));
+        let state = grid.module_state(id);
+        assert!(state.power_req() == DRAW);
+        assert!(state.draw_kind().is_firm() == (i % 2 == 0));
+        assert!(state.desired_online() == (i % 2 == 0));
+    });
+    ts::return_shared(entity);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = generic_module::ENoModules)]
+fun install_many_empty_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    install_batch_as(&mut scenario, @0xA, entity_id, vector[], vector[]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = generic_module::ELengthMismatch)]
+fun install_many_length_mismatch_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    install_batch_as(&mut scenario, @0xA, entity_id, batch_ids(2), batch_datas(1));
+
+    abort
+}
+
+#[test, expected_failure(abort_code = core::entity::EComponentExists)]
+fun install_many_duplicate_id_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    install_many(&mut scenario, entity_id, 0x200, 1);
+    // 0x200 is installed already, so the entity rejects it before the grid sees it.
+    install_batch_as(&mut scenario, @0xA, entity_id, vector[0x201, 0x200], batch_datas(2));
+
+    abort
+}
+
+#[test, expected_failure(abort_code = power::grid_load::ETooManyConnected)]
+fun install_many_over_cap_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    let n = power_grid::max_connected() + 1;
+    install_batch_as(&mut scenario, @0xA, entity_id, batch_ids(n), batch_datas(n));
+
+    abort
+}
+
+#[test, expected_failure(abort_code = admin_service::EUnauthorizedAdmin)]
+fun install_many_by_non_admin_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    install_batch_as(&mut scenario, @0xBAD, entity_id, batch_ids(2), batch_datas(2));
+
+    abort
+}
+
 /// ADMIN installs `count` generic modules on `entity_id`, ids from `first`.
 fun install_many(scenario: &mut ts::Scenario, entity_id: ID, first: u64, count: u64): vector<u64> {
     ts::next_tx(scenario, @0xA);

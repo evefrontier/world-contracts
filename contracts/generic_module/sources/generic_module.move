@@ -23,7 +23,9 @@ const EModuleMissing: vector<u8> = b"Generic module is not installed on this ent
 const EWrongTenant: vector<u8> =
     b"Generic modules can only move between entities of the same tenant";
 #[error(code = 3)]
-const ENoModules: vector<u8> = b"No generic modules to migrate";
+const ENoModules: vector<u8> = b"No generic modules given";
+#[error(code = 4)]
+const ELengthMismatch: vector<u8> = b"Install arguments differ in length";
 
 // === Constants ===
 
@@ -77,6 +79,70 @@ public fun install(
         clock,
     );
     req
+}
+
+/// `install` for many generic modules in one call: entry `i` of each vector
+/// describes module `component_ids[i]`, and `firms[i]` picks a Firm draw over
+/// Elastic. Closes each admin request against `acl`, so the sender must be an
+/// admin. The grid settles and regrants once for the batch.
+public fun install_many(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    type_ids: vector<u64>,
+    names: vector<Option<String>>,
+    datas: vector<vector<u8>>,
+    power_reqs: vector<u64>,
+    firms: vector<bool>,
+    priorities: vector<u64>,
+    line_losses: vector<u64>,
+    onlines: vector<bool>,
+    acl: &AdminACL,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    let count = component_ids.length();
+    assert!(count > 0, ENoModules);
+    assert!(
+        type_ids.length() == count && names.length() == count && datas.length() == count
+            && power_reqs.length() == count && firms.length() == count
+            && priorities.length() == count && line_losses.length() == count
+            && onlines.length() == count,
+        ELengthMismatch,
+    );
+    let mut datas = datas;
+    datas.reverse();
+    let mut last_req = option::none();
+    count.do!(|i| {
+        let req = entity.install(
+            component_ids[i],
+            names[i],
+            GenericModule { type_id: type_ids[i], data: datas.pop_back() },
+            VERSION,
+            generic_module_permit(),
+            ctx,
+        );
+        // The grid is reachable only while the entity holds a request, so the
+        // last one stays open for the one grid connect.
+        if (i + 1 < count) close_admin(entity, req, acl, ctx) else last_req.fill(req);
+    });
+    let specs = vector::tabulate!(
+        count,
+        |i| power_grid::module_power_spec(
+            power_reqs[i],
+            power_grid::draw_kind_of(firms[i]),
+            priorities[i],
+            line_losses[i],
+        ),
+    );
+    grid_load::connect_many<GenericModule>(
+        entity,
+        component_ids,
+        specs,
+        onlines,
+        generic_module_permit(),
+        clock,
+    );
+    close_admin(entity, last_req.destroy_some(), acl, ctx);
 }
 
 /// Move the generic module at `component_id` from `from` to `to` with its data,

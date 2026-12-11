@@ -114,6 +114,42 @@ public fun connect<Module: store>(
     if (online) event::emit(DesiredStateChanged { entity_id, module_id, online });
 }
 
+/// `connect` for many installed modules of type `Module`: the grid settles and
+/// regrants once. Called from the module package's own batch install while it
+/// still holds a request on `entity`.
+public fun connect_many<Module: store>(
+    entity: &mut Entity,
+    module_ids: vector<u64>,
+    module_specs: vector<ModulePowerSpec>,
+    onlines: vector<bool>,
+    _: Permit<Module>,
+    clock: &Clock,
+) {
+    assert!(!module_ids.is_empty(), ENoModules);
+    module_ids.do_ref!(|id| assert!(entity.has_component_with_type<Module>(*id), EModuleMissing));
+    let entity_id = entity.id();
+    let grid = power_grid::grid_mut(entity);
+    assert!(
+        grid.modules().length() + module_ids.length() <= power_grid::max_connected(),
+        ETooManyConnected,
+    );
+    // VecMap::insert aborts on a duplicate key, already connected or repeated in the batch.
+    module_ids.do_ref!(|id| assert!(!grid.is_module_connected(*id), EModuleAlreadyConnected));
+    grid.settle(clock);
+    grid.connect_modules(&module_ids, &module_specs, &onlines);
+    grid.regrant(entity_id);
+    module_ids.length().do!(|i| {
+        let module_id = module_ids[i];
+        event::emit(ModuleConnected {
+            entity_id,
+            module_id,
+            line_loss: module_specs[i].spec_line_loss(),
+            priority: module_specs[i].spec_priority(),
+        });
+        if (onlines[i]) event::emit(DesiredStateChanged { entity_id, module_id, online: true });
+    });
+}
+
 /// Disconnect a module from the grid, releasing its grant. Called from the module's
 /// own uninstall, after `entity.uninstall`. The other modules regrant.
 public fun disconnect<Module: store>(
@@ -324,14 +360,14 @@ public fun admin_set_power_spec(
 }
 
 /// `admin_set_power_spec` for many modules in one request, under the same
-/// action: `power_reqs[i]` and `draw_kinds[i]` go to `module_ids[i]`. The grid
+/// action: `power_reqs[i]` and `firms[i]` (Firm when true) go to `module_ids[i]`. The grid
 /// settles and regrants once.
 public fun admin_set_power_specs(
     entity: &mut Entity,
     req: &mut Request,
     module_ids: vector<u64>,
     power_reqs: vector<u64>,
-    draw_kinds: vector<DrawKind>,
+    firms: vector<bool>,
     clock: &Clock,
 ) {
     assert!(!module_ids.is_empty(), ENoModules);
@@ -343,7 +379,7 @@ public fun admin_set_power_specs(
         power_grid::admin_set_power_spec_permit(),
     );
     grid.settle(clock);
-    grid.set_modules_power(&module_ids, &power_reqs, &draw_kinds);
+    grid.set_modules_power(&module_ids, &power_reqs, &firms);
     grid.regrant(entity_id);
     module_ids
         .length()
@@ -353,7 +389,7 @@ public fun admin_set_power_specs(
                 entity_key,
                 module_id: module_ids[i],
                 power_req: power_reqs[i],
-                draw_kind: draw_kinds[i],
+                draw_kind: power_grid::draw_kind_of(firms[i]),
             }),
         );
     frame.require(admin_service::admin_requirement());

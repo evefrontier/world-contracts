@@ -1440,7 +1440,7 @@ public fun admin_set_power_specs(
     entity_id: ID,
     module_ids: vector<u64>,
     power_reqs: vector<u64>,
-    draw_kinds: vector<DrawKind>,
+    firms: vector<bool>,
     clock: &Clock,
 ) {
     ts::next_tx(scenario, ADMIN);
@@ -1452,7 +1452,7 @@ public fun admin_set_power_specs(
         &mut req,
         module_ids,
         power_reqs,
-        draw_kinds,
+        firms,
         clock,
     );
     close_admin(&mut entity, req, &acl, scenario.ctx());

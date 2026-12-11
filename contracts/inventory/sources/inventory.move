@@ -54,7 +54,9 @@ const EVariantWithoutType: vector<u8> = b"A rule's variant_id needs its type_id"
 #[error(code = 11)]
 const EItemVariantNotAllowed: vector<u8> = b"Item variant not permitted by the requirement";
 #[error(code = 12)]
-const ENoInventories: vector<u8> = b"No Inventories to migrate";
+const ENoInventories: vector<u8> = b"No Inventories given";
+#[error(code = 13)]
+const ELengthMismatch: vector<u8> = b"Install arguments differ in length";
 
 // === Constants ===
 
@@ -189,6 +191,82 @@ public fun install(
         capacity,
     });
     req
+}
+
+/// `install` for many Inventories in one call: entry `i` of each vector
+/// describes Inventory `component_ids[i]`, and `firms[i]` picks a Firm draw
+/// over Elastic. Closes each admin request against `acl`, so the sender must
+/// be an admin. The grid settles and regrants once for the batch.
+public fun install_many(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    type_ids: vector<u64>,
+    names: vector<Option<String>>,
+    capacities: vector<u64>,
+    power_reqs: vector<u64>,
+    firms: vector<bool>,
+    priorities: vector<u64>,
+    line_losses: vector<u64>,
+    onlines: vector<bool>,
+    acl: &AdminACL,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    let count = component_ids.length();
+    assert!(count > 0, ENoInventories);
+    assert!(
+        type_ids.length() == count && names.length() == count && capacities.length() == count
+            && power_reqs.length() == count && firms.length() == count
+            && priorities.length() == count && line_losses.length() == count
+            && onlines.length() == count,
+        ELengthMismatch,
+    );
+    let entity_id = entity.id();
+    let mut last_req = option::none();
+    count.do!(|i| {
+        let inventory = Inventory {
+            type_id: type_ids[i],
+            capacity: capacities[i],
+            used: 0,
+            items: item::new_bag(ctx),
+        };
+        let req = entity.install(
+            component_ids[i],
+            names[i],
+            inventory,
+            VERSION,
+            inventory_permit(),
+            ctx,
+        );
+        event::emit(InventoryInstalled {
+            entity_id,
+            component_id: component_ids[i],
+            inventory_type_id: type_ids[i],
+            name: names[i],
+            capacity: capacities[i],
+        });
+        // The grid is reachable only while the entity holds a request, so the
+        // last one stays open for the one grid connect.
+        if (i + 1 < count) close_admin(entity, req, acl, ctx) else last_req.fill(req);
+    });
+    let specs = vector::tabulate!(
+        count,
+        |i| power_grid::module_power_spec(
+            power_reqs[i],
+            power_grid::draw_kind_of(firms[i]),
+            priorities[i],
+            line_losses[i],
+        ),
+    );
+    grid_load::connect_many<Inventory>(
+        entity,
+        component_ids,
+        specs,
+        onlines,
+        inventory_permit(),
+        clock,
+    );
+    close_admin(entity, last_req.destroy_some(), acl, ctx);
 }
 
 /// Remove the storage component and disconnect it from the power grid. Aborts if it was never

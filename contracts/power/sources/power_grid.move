@@ -569,6 +569,11 @@ public fun firm(): DrawKind { DrawKind::Firm }
 /// Elastic: up to the ask, from what is left.
 public fun elastic(): DrawKind { DrawKind::Elastic }
 
+/// `Firm` if `firm`, else `Elastic`: lets a PTB pass draw kinds as plain bools.
+public fun draw_kind_of(firm: bool): DrawKind {
+    if (firm) DrawKind::Firm else DrawKind::Elastic
+}
+
 // === View Functions ===
 
 /// Borrow the installed grid. Aborts if missing.
@@ -1476,6 +1481,30 @@ public(package) fun reconnect_module(grid: &mut PowerGrid, module_id: u64, state
         );
 }
 
+/// Connect each of `module_ids` with its spec, desired `onlines[i]`. Caller
+/// checks the connected cap, settles first and regrants after.
+public(package) fun connect_modules(
+    grid: &mut PowerGrid,
+    module_ids: &vector<u64>,
+    module_specs: &vector<ModulePowerSpec>,
+    onlines: &vector<bool>,
+) {
+    let count = module_ids.length();
+    assert!(module_specs.length() == count && onlines.length() == count, ELengthMismatch);
+    count.do!(|i| {
+        grid
+            .modules
+            .insert(
+                module_ids[i],
+                ModuleState {
+                    module_spec: module_specs[i],
+                    desired_online: onlines[i],
+                    active_draw_at_last_settled: 0,
+                },
+            );
+    });
+}
+
 public(package) fun disconnect_module(grid: &mut PowerGrid, module_id: u64) {
     grid.modules.remove(&module_id);
 }
@@ -1535,15 +1564,15 @@ public(package) fun set_modules_power(
     grid: &mut PowerGrid,
     module_ids: &vector<u64>,
     power_reqs: &vector<u64>,
-    draw_kinds: &vector<DrawKind>,
+    firms: &vector<bool>,
 ) {
     let count = module_ids.length();
-    assert!(power_reqs.length() == count && draw_kinds.length() == count, ELengthMismatch);
+    assert!(power_reqs.length() == count && firms.length() == count, ELengthMismatch);
     let idxs = grid.module_idxs(module_ids);
     count.do!(|i| {
         let (_, state) = grid.modules.get_entry_by_idx_mut(idxs[i]);
         state.module_spec.power_req = power_reqs[i];
-        state.module_spec.draw_kind = draw_kinds[i];
+        state.module_spec.draw_kind = draw_kind_of(firms[i]);
     });
 }
 

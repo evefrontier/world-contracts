@@ -1618,6 +1618,76 @@ fun migrate_moves_inventory_with_its_items() {
     scenario.end();
 }
 
+fun install_batch_as(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    ids: vector<u64>,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let n = ids.length();
+    inventory::install_many(
+        &mut entity,
+        ids,
+        vector::tabulate!(n, |i| TYPE_ID + i),
+        vector::tabulate!(n, |_| option::none()),
+        vector::tabulate!(n, |i| 1000 + i),
+        vector::tabulate!(n, |_| DRAW),
+        vector::tabulate!(n, |_| true),
+        vector::tabulate!(n, |_| 0),
+        vector::tabulate!(n, |_| 0),
+        vector::tabulate!(n, |i| i == 0),
+        &acl,
+        &clock,
+        scenario.ctx(),
+    );
+    clock.destroy_for_testing();
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+#[test]
+fun install_many_installs_each_inventory() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let entity_id = share_grid_entity(&mut scenario, 1, b"test");
+
+    install_batch_as(&mut scenario, ADMIN, entity_id, vector[0x300, 0x301]);
+
+    assert!(event::events_by_type<inventory::InventoryInstalled>().length() == 2);
+    ts::next_tx(&mut scenario, ADMIN);
+    let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+    let grid = power_grid::power_grid(&entity);
+    assert!(grid.module_state(0x300).desired_online());
+    assert!(!grid.module_state(0x301).desired_online());
+    assert!(grid.module_state(0x301).power_req() == DRAW);
+    ts::return_shared(entity);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = inventory::ENoInventories)]
+fun install_many_empty_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let entity_id = share_grid_entity(&mut scenario, 1, b"test");
+    install_batch_as(&mut scenario, ADMIN, entity_id, vector[]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = admin_service::EUnauthorizedAdmin)]
+fun install_many_by_non_admin_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let entity_id = share_grid_entity(&mut scenario, 1, b"test");
+    install_batch_as(&mut scenario, OWNER, entity_id, vector[0x300]);
+
+    abort
+}
+
 fun migrate_many_as(
     scenario: &mut ts::Scenario,
     sender: address,
