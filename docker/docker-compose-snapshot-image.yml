@@ -40,7 +40,8 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD-SHELL", "curl -sf http://127.0.0.1:9000/rpc.discover > /dev/null" ]
+      # gRPC health service (the fullnode serves no JSON-RPC since Sui 1.86).
+      test: [ "CMD-SHELL", "grpcurl -plaintext -max-time 4 127.0.0.1:9000 grpc.health.v1.Health/Check | grep -q '\"SERVING\"'" ]
       interval: 10s
       timeout: 5s
       retries: 5

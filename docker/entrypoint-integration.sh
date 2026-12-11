@@ -28,6 +28,19 @@ log() { echo "[integration] $*"; }
 
 RPC_WAIT_ITERATIONS="${RPC_WAIT_ITERATIONS:-120}"
 
+# Node probes over gRPC (the fullnode serves no JSON-RPC since Sui 1.86).
+GRPC_ADDR="127.0.0.1:9000"
+
+current_epoch() {
+  grpcurl -plaintext -max-time 5 "$GRPC_ADDR" sui.rpc.v2.LedgerService/GetServiceInfo \
+    | jq -er '.epoch | tonumber'
+}
+
+rpc_up() {
+  grpcurl -plaintext -max-time 5 "$GRPC_ADDR" grpc.health.v1.Health/Check 2>/dev/null \
+    | grep -q '"SERVING"'
+}
+
 # Snapshot bake must reach epoch >= 1 so downstream tests that depend on
 # epoch-1 cases don't fail against a sealed epoch-0 chain.
 wait_for_epoch() {
@@ -36,10 +49,7 @@ wait_for_epoch() {
   log "Waiting for epoch >= ${min_epoch}..."
   for i in $(seq 1 60); do
     ensure_node_up
-    epoch="$(curl -sf -X POST "$RPC_URL" \
-      -H "Content-Type: application/json" \
-      -d '{"jsonrpc":"2.0","id":1,"method":"suix_getLatestSuiSystemState","params":[]}' \
-      | jq -r '(.result.epoch // 0) | tonumber' || echo 0)"
+    epoch="$(current_epoch || echo 0)"
     [ "$epoch" -ge "$min_epoch" ] && break
     sleep 2
   done
@@ -89,8 +99,7 @@ wait_for_rpc() {
     if ! node_alive; then
       return 1
     fi
-    if curl -sf -X POST "$RPC_URL" -H 'Content-Type: application/json' \
-      -d '{"jsonrpc":"2.0","method":"rpc.discover","id":1}' >/dev/null 2>&1; then
+    if rpc_up; then
       # Confirm with a real `sui client` call too, but only every 3rd tick.
       if [ $((i % 3)) -eq 0 ] || [ "$i" -eq 1 ]; then
         if sui client gas "${ADDR[ADMIN]}" >/dev/null 2>&1; then
@@ -131,9 +140,7 @@ ensure_rpc() {
 }
 
 ensure_node_up() {
-  if node_alive \
-    && curl -sf -X POST "$RPC_URL" -H 'Content-Type: application/json' \
-      -d '{"jsonrpc":"2.0","method":"rpc.discover","id":1}' >/dev/null 2>&1; then
+  if node_alive && rpc_up; then
     return 0
   fi
   log "WARN: node unhealthy; restarting"
