@@ -32,8 +32,10 @@ containment burden, volatility and thermal inefficiency. A bay locks to the type
 of its first deposit until it runs dry. A bay is online or offline; an offline
 bay keeps its fuel and feeds nothing.
 - **Pools**: the online bays of one fuel type form that type's pool.
-- **Generators** each burn one fuel type from its pool and produce power (MW),
-scaled by the pool's volatility. A generator never switches type by itself.
+- **Generators** each burn one fuel type at a time from its pool and produce
+power (MW), scaled by the pool's volatility. A generator burns its preferred type
+while that pool has fuel, else the first of its selectable types whose pool has
+fuel, and goes back when the preferred pool refills.
 - **Modules** draw power from the generators. Each has one online or offline
 state. Leap runs on the capacitor; there are no fuel modules.
 
@@ -182,8 +184,8 @@ public enum DrawKind has copy, drop, store { Firm, Elastic }
 
 ```move
 public struct GeneratorState has copy, drop, store {
-    fuel_type: u64,
-    selectable_fuel_types: vector<u64>, // empty for a fixed-type generator
+    fuel_type: u64,                     // preferred
+    selectable_fuel_types: vector<u64>, // fall-back order; empty for a fixed-type generator
     max_output_mw: u64,                 // at SCALE, so fractional MW fits
     impulse_limit: u64,
     volatility_limit: u64,

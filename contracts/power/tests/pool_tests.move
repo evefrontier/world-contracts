@@ -49,6 +49,8 @@ const IMPULSE_LIMIT: u64 = 100_000_000_000;
 /// `OTHER_TYPE` fuel: impulse 45, 1_000 kg.
 const OTHER_IMPULSE: u64 = 45_000_000_000;
 const OTHER_UNITS: u64 = 1_000;
+/// A type no bay holds.
+const FALLBACK_TYPE: u64 = 9;
 
 // === Helpers ===
 
@@ -746,29 +748,98 @@ fun switch_emergency_to(scenario: &mut ts::Scenario, entity_id: ID, fuel_type: u
     grid_scenario::power(scenario, entity_id, true, clock);
 }
 
-/// Its 1-unit pool runs dry at 4.5 s. It never switches to the full default
-/// pool by itself: nothing draws and the default bay keeps its fuel until the
-/// owner sets the other type.
+/// The fuel type Generator 0 burns now.
+fun burning_type(scenario: &mut ts::Scenario, entity_id: ID, clock: &Clock): Option<u64> {
+    ts::next_tx(scenario, owner());
+    let entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let burning = power_grid::generator_burning_type(&entity, generator_id(0), clock);
+    ts::return_shared(entity);
+    burning
+}
+
+/// Its 1-unit preferred pool runs dry at 4.5 s. It falls back to the next
+/// listed type, the full default pool, so power holds; the preference stays.
 #[test]
-fun emergency_stops_when_its_type_runs_dry() {
+fun emergency_falls_back_when_its_type_runs_dry() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let mut clock = clock::create_for_testing(scenario.ctx());
     let entity_id = emergency_on_other(&mut scenario, 1, &clock);
+    assert!(burning_type(&mut scenario, entity_id, &clock) == option::some(OTHER_TYPE));
 
     clock.set_for_testing(10_000);
-    assert!(capacity(&mut scenario, entity_id, &clock) == 0);
-    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == 0);
+    assert!(capacity(&mut scenario, entity_id, &clock) > 0);
+    assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == mw(10));
     let own_left = projected_bay_amount(&mut scenario, entity_id, fuel_bay_id(), &clock);
-    assert!(own_left == starting_fuel());
+    assert!(own_left < starting_fuel());
+    assert!(projected_bay_amount(&mut scenario, entity_id, FUEL_B, &clock) == 0);
+    assert!(burning_type(&mut scenario, entity_id, &clock) == option::some(fuel_type()));
     ts::next_tx(&mut scenario, owner());
     let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
     let state = power_grid::generator_state(&entity, generator_id(0));
     assert!(state.online() && state.generator_fuel_type() == OTHER_TYPE);
     ts::return_shared(entity);
 
-    switch_emergency_to(&mut scenario, entity_id, fuel_type(), &clock);
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// Once its preferred pool refills, it goes back to burning that and the
+/// default pool stops burning.
+#[test]
+fun emergency_returns_to_its_preferred_type_on_refill() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = emergency_on_other(&mut scenario, 1, &clock);
+
+    clock.set_for_testing(10_000);
+    deposit_typed(
+        &mut scenario,
+        entity_id,
+        FUEL_B,
+        OTHER_TYPE,
+        OTHER_UNITS,
+        OTHER_IMPULSE,
+        thermal(),
+        &clock,
+    );
+    assert!(burning_type(&mut scenario, entity_id, &clock) == option::some(OTHER_TYPE));
+    let own_at_refill = projected_bay_amount(&mut scenario, entity_id, fuel_bay_id(), &clock);
+
+    clock.set_for_testing(11_000);
     assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == mw(10));
+    let own_left = projected_bay_amount(&mut scenario, entity_id, fuel_bay_id(), &clock);
+    assert!(own_left == own_at_refill);
+    assert!(
+        projected_bay_amount(&mut scenario, entity_id, FUEL_B, &clock) < OTHER_UNITS * power_grid::scale(),
+    );
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// With every listed pool empty it burns nothing and reads `NoFuel`.
+#[test]
+fun emergency_burns_nothing_when_every_listed_pool_is_empty() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = setup_entity(&mut scenario, vector[], vector[], &clock);
+    install_generator(
+        &mut scenario,
+        entity_id,
+        generator_id(0),
+        OTHER_TYPE,
+        vector[OTHER_TYPE, FALLBACK_TYPE],
+        OUTPUT,
+        IMPULSE_LIMIT,
+        volatility_limit(),
+        &clock,
+    );
+    grid_scenario::set_generator(&mut scenario, entity_id, 0, true, &clock);
+    assert!(burning_type(&mut scenario, entity_id, &clock).is_none());
+    assert!(generator_status(&mut scenario, entity_id, 0, &clock) == power_grid::no_fuel_status());
 
     clock.destroy_for_testing();
     scenario.end();
