@@ -313,7 +313,7 @@ public fun migrate(
     ctx: &mut TxContext,
 ): (Request, Request) {
     assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    let (from_req, to_req) = move_component(from, to, component_id, ctx);
+    let (from_req, to_req) = migrate_inventory(from, to, component_id, ctx);
     grid_load::migrate<Inventory>(from, to, component_id, inventory_permit(), clock);
     (from_req, to_req)
 }
@@ -333,13 +333,13 @@ public fun migrate_many(
     assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
     let last = component_ids.length() - 1;
     last.do!(|i| {
-        let (from_req, to_req) = move_component(from, to, component_ids[i], ctx);
+        let (from_req, to_req) = migrate_inventory(from, to, component_ids[i], ctx);
         close_admin(from, from_req, acl, ctx);
         close_admin(to, to_req, acl, ctx);
     });
     // The grids are reachable only while both entities hold a request, so the
     // last Inventory's requests stay open for the one grid move.
-    let (from_req, to_req) = move_component(from, to, component_ids[last], ctx);
+    let (from_req, to_req) = migrate_inventory(from, to, component_ids[last], ctx);
     grid_load::migrate_many<Inventory>(from, to, component_ids, inventory_permit(), clock);
     close_admin(from, from_req, acl, ctx);
     close_admin(to, to_req, acl, ctx);
@@ -684,7 +684,7 @@ fun assert_tenant(entity: &Entity, key: VariantKey) {
 /// Move the Inventory at `component_id` from `from` to `to` with its items,
 /// leaving its grid connection to the caller. Emits `InventoryMigrated`.
 /// Returns `from`'s request, then `to`'s.
-fun move_component(
+fun migrate_inventory(
     from: &mut Entity,
     to: &mut Entity,
     component_id: u64,

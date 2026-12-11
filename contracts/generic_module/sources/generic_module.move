@@ -156,7 +156,7 @@ public fun migrate(
     ctx: &mut TxContext,
 ): (Request, Request) {
     assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    let (from_req, to_req) = move_component(from, to, component_id, ctx);
+    let (from_req, to_req) = migrate_module(from, to, component_id, ctx);
     grid_load::migrate<GenericModule>(from, to, component_id, generic_module_permit(), clock);
     (from_req, to_req)
 }
@@ -176,13 +176,13 @@ public fun migrate_many(
     assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
     let last = component_ids.length() - 1;
     last.do!(|i| {
-        let (from_req, to_req) = move_component(from, to, component_ids[i], ctx);
+        let (from_req, to_req) = migrate_module(from, to, component_ids[i], ctx);
         close_admin(from, from_req, acl, ctx);
         close_admin(to, to_req, acl, ctx);
     });
     // The grids are reachable only while both entities hold a request, so the
     // last module's requests stay open for the one grid move.
-    let (from_req, to_req) = move_component(from, to, component_ids[last], ctx);
+    let (from_req, to_req) = migrate_module(from, to, component_ids[last], ctx);
     grid_load::migrate_many<GenericModule>(
         from,
         to,
@@ -238,7 +238,7 @@ public fun name(entity: &Entity, component_id: u64): Option<String> {
 
 /// Move the component at `component_id` from `from` to `to`, leaving its grid
 /// connection to the caller. Returns `from`'s request, then `to`'s.
-fun move_component(
+fun migrate_module(
     from: &mut Entity,
     to: &mut Entity,
     component_id: u64,
