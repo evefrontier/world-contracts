@@ -40,7 +40,8 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD-SHELL", "curl -sf http://127.0.0.1:9000/rpc.discover > /dev/null" ]
+      # gRPC-web: the fullnode serves no JSON-RPC since Sui 1.86.
+      test: [ "CMD-SHELL", "curl -sf -X POST -H 'Content-Type: application/grpc-web+proto' --data-binary '' http://127.0.0.1:9000/sui.rpc.v2.LedgerService/GetServiceInfo > /dev/null" ]
       interval: 10s
       timeout: 5s
       retries: 5

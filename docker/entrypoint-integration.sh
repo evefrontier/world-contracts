@@ -28,6 +28,28 @@ log() { echo "[integration] $*"; }
 
 RPC_WAIT_ITERATIONS="${RPC_WAIT_ITERATIONS:-120}"
 
+# Current epoch over gRPC-web (the fullnode serves no JSON-RPC since Sui 1.86).
+# Sends GetEpochRequest{read_mask:"epoch"}; fails if the node does not answer.
+current_epoch() {
+  local hex i=16 shift=0 val=0 b
+  hex="$(printf '\x00\x00\x00\x00\x09\x12\x07\x0a\x05epoch' \
+    | curl -sf --max-time 5 -X POST "$RPC_URL/sui.rpc.v2.LedgerService/GetEpoch" \
+      -H 'Content-Type: application/grpc-web+proto' -H 'X-Grpc-Web: 1' --data-binary @- \
+    | od -An -v -tx1 | tr -d ' \n')" || return 1
+  # Data frame: 00 <len:4> 0a <len> 08 <varint epoch>
+  [ "${hex:0:2}" = "00" ] && [ "${hex:10:2}" = "0a" ] && [ "${hex:14:2}" = "08" ] || return 1
+  while :; do
+    b=$((16#${hex:i:2}))
+    val=$((val | ((b & 0x7f) << shift)))
+    ((b & 0x80)) || break
+    i=$((i + 2))
+    shift=$((shift + 7))
+  done
+  echo "$val"
+}
+
+rpc_up() { current_epoch >/dev/null 2>&1; }
+
 # Snapshot bake must reach epoch >= 1 so downstream tests that depend on
 # epoch-1 cases don't fail against a sealed epoch-0 chain.
 wait_for_epoch() {
@@ -36,10 +58,7 @@ wait_for_epoch() {
   log "Waiting for epoch >= ${min_epoch}..."
   for i in $(seq 1 60); do
     ensure_node_up
-    epoch="$(curl -sf -X POST "$RPC_URL" \
-      -H "Content-Type: application/json" \
-      -d '{"jsonrpc":"2.0","id":1,"method":"suix_getLatestSuiSystemState","params":[]}' \
-      | jq -r '(.result.epoch // 0) | tonumber' || echo 0)"
+    epoch="$(current_epoch || echo 0)"
     [ "$epoch" -ge "$min_epoch" ] && break
     sleep 2
   done
@@ -89,8 +108,7 @@ wait_for_rpc() {
     if ! node_alive; then
       return 1
     fi
-    if curl -sf -X POST "$RPC_URL" -H 'Content-Type: application/json' \
-      -d '{"jsonrpc":"2.0","method":"rpc.discover","id":1}' >/dev/null 2>&1; then
+    if rpc_up; then
       # Confirm with a real `sui client` call too, but only every 3rd tick.
       if [ $((i % 3)) -eq 0 ] || [ "$i" -eq 1 ]; then
         if sui client gas "${ADDR[ADMIN]}" >/dev/null 2>&1; then
@@ -131,9 +149,7 @@ ensure_rpc() {
 }
 
 ensure_node_up() {
-  if node_alive \
-    && curl -sf -X POST "$RPC_URL" -H 'Content-Type: application/json' \
-      -d '{"jsonrpc":"2.0","method":"rpc.discover","id":1}' >/dev/null 2>&1; then
+  if node_alive && rpc_up; then
     return 0
   fi
   log "WARN: node unhealthy; restarting"
