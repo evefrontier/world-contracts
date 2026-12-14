@@ -1389,6 +1389,78 @@ public fun migrate_generator(
     });
 }
 
+/// `sender` installs Generators `generator_ids` on `entity_id` in one batch,
+/// burning `FUEL_TYPE`.
+public fun install_generators(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    generator_ids: vector<u64>,
+    max_outputs_mw: vector<u64>,
+    impulse_limits: vector<u64>,
+    onlines: vector<bool>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let n = generator_ids.length();
+    let mut req = grid_generator::install_batch(
+        &mut entity,
+        generator_ids,
+        vector::tabulate!(n, |_| option::none()),
+        vector::tabulate!(n, |_| FUEL_TYPE),
+        vector::tabulate!(n, |_| vector[]),
+        max_outputs_mw,
+        impulse_limits,
+        vector::tabulate!(n, |_| VOLATILITY_LIMIT),
+        onlines,
+        clock,
+        scenario.ctx(),
+    );
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `sender` uninstalls Generators `generator_ids` from `entity_id` in one batch.
+public fun uninstall_generators(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    generator_ids: vector<u64>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = grid_generator::uninstall_batch(
+        &mut entity,
+        generator_ids,
+        clock,
+        scenario.ctx(),
+    );
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `sender` moves Generators `generator_ids` from `from_id` to `to_id` in one batch.
+public fun migrate_generators(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    from_id: ID,
+    to_id: ID,
+    generator_ids: vector<u64>,
+    clock: &Clock,
+) {
+    migrate_with!(scenario, sender, from_id, to_id, |from, to, ctx| {
+        grid_generator::migrate_batch(from, to, generator_ids, clock, ctx)
+    });
+}
+
 /// `sender` moves fuel bay `fuel_bay_id` from `from_id` to `to_id`.
 public fun migrate_fuel(
     scenario: &mut ts::Scenario,

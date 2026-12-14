@@ -45,6 +45,8 @@ const EGeneratorOnline: vector<u8> = b"Switch the Generator offline before chang
 const ETooManyGenerators: vector<u8> = b"Power grid has reached its maximum installed generators";
 #[error(code = 14)]
 const ENoGenerators: vector<u8> = b"No Generators to set";
+#[error(code = 15)]
+const ELengthMismatch: vector<u8> = b"Generator arguments differ in length";
 
 // === Structs ===
 
@@ -109,13 +111,7 @@ public fun install(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    assert!(max_output_mw > 0, EZeroOutput);
-    assert!(impulse_limit > 0, EZeroImpulseLimit);
-    assert!(volatility_limit > 0, EZeroVolatilityLimit);
-    assert!(
-        selectable_fuel_types.is_empty() || selectable_fuel_types.contains(&fuel_type),
-        EFuelTypeNotSelectable,
-    );
+    assert_spec(fuel_type, &selectable_fuel_types, max_output_mw, impulse_limit, volatility_limit);
     let entity_id = entity.id();
     let req = generator::install(entity, component_id, name, ctx);
     let grid = power_grid::grid_mut(entity);
@@ -147,6 +143,76 @@ public fun install(
     req
 }
 
+/// `install` for many Generators under one lock and one admin request: entry `i`
+/// of each vector describes Generator `component_ids[i]`. The grid settles and
+/// regrants once for the batch.
+public fun install_batch(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    names: vector<Option<String>>,
+    fuel_types: vector<u64>,
+    selectable_fuel_types: vector<vector<u64>>,
+    max_outputs_mw: vector<u64>,
+    impulse_limits: vector<u64>,
+    volatility_limits: vector<u64>,
+    onlines: vector<bool>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): Request {
+    let count = component_ids.length();
+    assert!(count > 0, ENoGenerators);
+    assert!(
+        names.length() == count && fuel_types.length() == count
+            && selectable_fuel_types.length() == count && max_outputs_mw.length() == count
+            && impulse_limits.length() == count && volatility_limits.length() == count
+            && onlines.length() == count,
+        ELengthMismatch,
+    );
+    count.do!(
+        |i| assert_spec(
+            fuel_types[i],
+            &selectable_fuel_types[i],
+            max_outputs_mw[i],
+            impulse_limits[i],
+            volatility_limits[i],
+        ),
+    );
+    let entity_id = entity.id();
+    let req = generator::install_batch(entity, component_ids, names, ctx);
+    let grid = power_grid::grid_mut(entity);
+    assert!(
+        power_grid::generators(grid).length() + count <= power_grid::max_generators(),
+        ETooManyGenerators,
+    );
+    grid.settle(clock);
+    count.do!(|i| {
+        grid.connect_generator(
+            component_ids[i],
+            fuel_types[i],
+            selectable_fuel_types[i],
+            max_outputs_mw[i],
+            impulse_limits[i],
+            volatility_limits[i],
+        );
+        if (onlines[i]) grid.set_generator_online(component_ids[i], true);
+    });
+    grid.regrant(entity_id);
+    count.do!(|i| {
+        let generator_id = component_ids[i];
+        event::emit(GeneratorConnected {
+            entity_id,
+            generator_id,
+            fuel_type: fuel_types[i],
+            selectable_fuel_types: selectable_fuel_types[i],
+            max_output_mw: max_outputs_mw[i],
+            impulse_limit: impulse_limits[i],
+            volatility_limit: volatility_limits[i],
+        });
+        if (onlines[i]) event::emit(GeneratorToggled { entity_id, generator_id, online: true });
+    });
+    req
+}
+
 /// Uninstall a Generator and remove it from the grid. Settles first, so burn
 /// still includes it, then drops its output from capacity if it was online.
 /// Admin-gated.
@@ -164,6 +230,30 @@ public fun uninstall(
     grid.disconnect_generator(generator_id);
     grid.regrant(entity_id);
     event::emit(GeneratorDisconnected { entity_id, generator_id });
+    req
+}
+
+/// `uninstall` for many Generators under one lock and one admin request. The grid
+/// settles and regrants once for the batch.
+public fun uninstall_batch(
+    entity: &mut Entity,
+    generator_ids: vector<u64>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): Request {
+    assert!(!generator_ids.is_empty(), ENoGenerators);
+    generator_ids.do_ref!(
+        |id| assert!(power_grid::is_generator_connected(entity, *id), EGeneratorNotConnected),
+    );
+    let entity_id = entity.id();
+    let req = generator::uninstall_batch(entity, generator_ids, ctx);
+    let grid = power_grid::grid_mut(entity);
+    grid.settle(clock);
+    generator_ids.do_ref!(|id| grid.disconnect_generator(*id));
+    grid.regrant(entity_id);
+    generator_ids.do!(
+        |generator_id| event::emit(GeneratorDisconnected { entity_id, generator_id }),
+    );
     req
 }
 
@@ -192,6 +282,40 @@ public fun migrate(
         state.impulse_limit(),
         state.volatility_limit(),
         state.online(),
+        clock,
+        ctx,
+    );
+    (from_req, to_req)
+}
+
+/// `migrate` for many Generators under one request per entity, each keeping its
+/// stats and online state. Each grid settles and regrants once for the batch.
+/// Returns `from`'s request, then `to`'s.
+public fun migrate_batch(
+    from: &mut Entity,
+    to: &mut Entity,
+    generator_ids: vector<u64>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): (Request, Request) {
+    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
+    assert!(!generator_ids.is_empty(), ENoGenerators);
+    generator_ids.do_ref!(
+        |id| assert!(power_grid::is_generator_connected(from, *id), EGeneratorNotConnected),
+    );
+    let states = generator_ids.map_ref!(|id| power_grid::generator_state(from, *id));
+    let names = generator_ids.map_ref!(|id| generator::name(from, *id));
+    let from_req = uninstall_batch(from, generator_ids, clock, ctx);
+    let to_req = install_batch(
+        to,
+        generator_ids,
+        names,
+        states.map_ref!(|s| s.generator_fuel_type()),
+        states.map_ref!(|s| s.selectable_fuel_types()),
+        states.map_ref!(|s| s.max_output_mw()),
+        states.map_ref!(|s| s.impulse_limit()),
+        states.map_ref!(|s| s.volatility_limit()),
+        states.map_ref!(|s| s.online()),
         clock,
         ctx,
     );
@@ -328,6 +452,22 @@ public fun assert_generator(entity: &mut Entity, req: &mut Request) {
 }
 
 // === Private Functions ===
+
+fun assert_spec(
+    fuel_type: u64,
+    selectable_fuel_types: &vector<u64>,
+    max_output_mw: u64,
+    impulse_limit: u64,
+    volatility_limit: u64,
+) {
+    assert!(max_output_mw > 0, EZeroOutput);
+    assert!(impulse_limit > 0, EZeroImpulseLimit);
+    assert!(volatility_limit > 0, EZeroVolatilityLimit);
+    assert!(
+        selectable_fuel_types.is_empty() || selectable_fuel_types.contains(&fuel_type),
+        EFuelTypeNotSelectable,
+    );
+}
 
 /// Abort if a Generator is short of a `GeneratorRequirement`.
 fun enforce_generator(requirement: &Requirement, grid: &power_grid::PowerGrid) {

@@ -50,6 +50,27 @@ public(package) fun install(
     req
 }
 
+/// Install a Generator under each of `component_ids` under one admin request.
+public(package) fun install_batch(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    names: vector<Option<String>>,
+    ctx: &mut TxContext,
+): Request {
+    let entity_id = entity.id();
+    let generators = vector::tabulate!(component_ids.length(), |_| Generator {});
+    let req = entity.install_batch(
+        component_ids,
+        names,
+        generators,
+        VERSION,
+        generator_permit(),
+        ctx,
+    );
+    component_ids.do!(|component_id| event::emit(GeneratorInstalled { entity_id, component_id }));
+    req
+}
+
 // === View Functions ===
 
 /// Abort unless a Generator of this version is installed under `component_id`.
@@ -78,6 +99,24 @@ public(package) fun uninstall(
     );
     let Generator {} = generator_component.unwrap(generator_permit());
     event::emit(GeneratorUninstalled { entity_id: entity.id(), component_id });
+    req
+}
+
+/// Remove the Generators at `component_ids` under one admin request.
+public(package) fun uninstall_batch(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    ctx: &mut TxContext,
+): Request {
+    component_ids.do_ref!(|id| assert_installed(entity, *id));
+    let (generators, req) = entity.uninstall_batch<Generator>(
+        component_ids,
+        generator_permit(),
+        ctx,
+    );
+    generators.do!(|c| { let Generator {} = c.unwrap(generator_permit()); });
+    let entity_id = entity.id();
+    component_ids.do!(|component_id| event::emit(GeneratorUninstalled { entity_id, component_id }));
     req
 }
 
