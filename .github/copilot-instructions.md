@@ -23,3 +23,6 @@ Read the single source of truth before working:
 
 When reviewing, work from the checklist in `docs/move-conventions.md` rather than re-deriving
 rules here. Don't flag what `sui move fmt` and the compiler already handle.
+On PRs targeting `main`, also check upgrade compatibility as set out in
+`.github/instructions/sui-move.instructions.md` (Upgrade compatibility): `main` is deployed as a
+package upgrade, so layout and public-signature breaks are blocking.
