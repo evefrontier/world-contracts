@@ -2,6 +2,7 @@ name: Transfer EVE From Treasury
 
 # Admin transfer of EVE out of EveTreasury via EVE::transfer_from_treasury.
 # Signed by the env's deployer key, which holds the AdminCap and treasury after publish.
+# Sends to the env's EXCHANGE_ADDRESS variable unless a recipient is given.
 
 on:
   workflow_dispatch:
@@ -12,9 +13,9 @@ on:
         options: [dev, test, uat, ptu, live]
         required: true
       recipient:
-        description: Recipient Sui address (0x + 64 hex)
+        description: Recipient Sui address; leave blank for the env's EXCHANGE_ADDRESS variable
         type: string
-        required: true
+        required: false
       amount:
         description: Whole EVE tokens to send (9 decimals added for you)
         type: string
@@ -52,11 +53,12 @@ jobs:
       - name: Transfer from treasury
         env:
           ENV: ${{ inputs.env }}
-          RECIPIENT: ${{ inputs.recipient }}
+          RECIPIENT: ${{ inputs.recipient || vars.EXCHANGE_ADDRESS }}
           AMOUNT: ${{ inputs.amount }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
           SUI_PRIVATE_KEY: ${{ secrets.SUI_DEPLOYER_KEY }}
         run: |
+          [[ -n "$RECIPIENT" ]] || { echo "ERROR: no recipient given and EXCHANGE_ADDRESS is not set for $ENV" >&2; exit 1; }
           [[ -f "deployments/$ENV/world.json" ]] || { echo "ERROR: deployments/$ENV/world.json missing" >&2; exit 1; }
           # pipefail so a failed transfer fails the job through tee; the summary is written either way.
           set -o pipefail
