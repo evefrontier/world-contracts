@@ -83,7 +83,9 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 - **Stable:** tag `vX.Y.Z` → Release → Deploy World (`image_tag: X.Y.Z`) to `test`, then `uat` and `ptu`,
   then `live`, approving each → merge each records PR.
 - **Currency:** same, with **Deploy Currency**. Its `mode` defaults to `deploy`; use `upgrade` for an
-  existing currency package.
+  existing currency package. After a `deploy`, the deployer's 10M EVE allocation is sent to the
+  environment's `EXCHANGE_ADDRESS` variable (Settings → Environments → `<env>` → Variables). If it
+  is unset, the EVE stays with the deployer and the run logs a warning.
 
 ### First deploy to an environment
 
