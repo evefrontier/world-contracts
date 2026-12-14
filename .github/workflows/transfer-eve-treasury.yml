@@ -1,0 +1,62 @@
+name: Transfer EVE From Treasury
+
+# Admin transfer of EVE out of EveTreasury via EVE::transfer_from_treasury.
+# Signed by the env's deployer key, which holds the AdminCap and treasury after publish.
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Target environment
+        type: choice
+        options: [dev, test, uat, ptu, live]
+        required: true
+      recipient:
+        description: Recipient Sui address (0x + 64 hex)
+        type: string
+        required: true
+      amount:
+        description: Whole EVE tokens to send (9 decimals added for you)
+        type: string
+        required: true
+      dry_run:
+        description: Look up the treasury and check the balance, but don't send
+        type: boolean
+        default: true
+
+concurrency:
+  group: transfer-eve-treasury-${{ inputs.env }}
+  cancel-in-progress: false
+
+jobs:
+  transfer:
+    name: ${{ inputs.dry_run && 'Dry run' || 'Transfer' }} ${{ inputs.amount }} EVE → ${{ inputs.env }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.env }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Transfer from treasury
+        env:
+          ENV: ${{ inputs.env }}
+          RECIPIENT: ${{ inputs.recipient }}
+          AMOUNT: ${{ inputs.amount }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+          SUI_PRIVATE_KEY: ${{ secrets.SUI_DEPLOYER_KEY }}
+        run: |
+          [[ -f "deployments/$ENV/world.json" ]] || { echo "ERROR: deployments/$ENV/world.json missing" >&2; exit 1; }
+          pnpm --filter @evefrontier/world-sdk transfer:eve-treasury | tee "$RUNNER_TEMP/out.txt"
+          { echo '```'; cat "$RUNNER_TEMP/out.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
