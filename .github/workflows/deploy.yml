@@ -132,6 +132,8 @@ jobs:
             cp "$tmp/world.json" "deployments/$env/world.json"
           else
             echo "::warning::No records exported; nothing to commit."
+            # A run that succeeded must have exported records; don't report it green.
+            if [[ "$rc" -eq 0 ]]; then echo "::error::Deploy succeeded but its records could not be copied out."; rc=1; fi
           fi
           rm -rf "$tmp"
           exit "$rc"

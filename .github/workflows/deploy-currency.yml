@@ -83,6 +83,13 @@ jobs:
             echo "ERROR: deployments/$env/world.json missing — needed for mvr.currency.appCap" >&2
             exit 1
           fi
+          # Seed the branch's records over the image's, as Deploy/Upgrade World
+          # does: the image's Published.toml may be stale, and exporting it would
+          # roll the records back. cat keeps the container files' owner.
+          seed="$(mktemp -d)"
+          chmod 755 "$seed"  # mktemp's 0700 would hide it from the container user
+          cp contracts/currency/Published.toml "$seed/Published.toml"
+          cp "deployments/$env/world.json" "$seed/world.json"
           docker create --name "$CONTAINER" \
             -e CI=true \
             -e DEPLOYER_KEY -e APPCAP_KEY \
@@ -90,8 +97,13 @@ jobs:
             -e COMMIT="${{ github.sha }}" \
             --entrypoint bash \
             "${{ steps.cfg.outputs.image }}" \
-            -c "mkdir -p deployments/$env && cat /app/world.json.seed > deployments/$env/world.json && rm -f /app/world.json.seed && scripts/ci-deploy-currency.sh"
-          docker cp "deployments/$env/world.json" "$CONTAINER:/app/world.json.seed"
+            -c 'set -euo pipefail
+              cat /tmp/seed/Published.toml > contracts/currency/Published.toml
+              mkdir -p "deployments/$TARGET_ENV"
+              cat /tmp/seed/world.json > "deployments/$TARGET_ENV/world.json"
+              exec scripts/ci-deploy-currency.sh'
+          docker cp "$seed" "$CONTAINER:/tmp/seed"
+          rm -rf "$seed"
           # Keep going on failure: the container exports its records on any
           # exit, and an upgrade that landed must still get its records PR.
           rc=0
@@ -104,6 +116,8 @@ jobs:
             cp "$tmp/world.json" "deployments/$env/world.json"
           else
             echo "::warning::No records exported; nothing to commit."
+            # A run that succeeded must have exported records; don't report it green.
+            if [[ "$rc" -eq 0 ]]; then echo "::error::Deploy succeeded but its records could not be copied out."; rc=1; fi
           fi
           rm -rf "$tmp"
           exit "$rc"
