@@ -167,7 +167,7 @@ jobs:
             exit 0
           fi
           branch="deploy-records/${{ inputs.env }}-${{ github.run_id }}"
-          title="deploy(${{ inputs.env }}): $IMAGE_TAG"
+          title="${{ inputs.mode }}(${{ inputs.env }}): $IMAGE_TAG"
           git commit -m "$title"
           git push origin "HEAD:${branch}"
           # PR creation may be blocked by org policy; the records branch is
