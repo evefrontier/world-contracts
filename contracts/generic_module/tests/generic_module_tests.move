@@ -781,3 +781,91 @@ fun install_many_and_migrate_many_close_their_requests() {
     ts::return_shared(from);
     scenario.end();
 }
+
+// === uninstall_batch ===
+
+/// `sender` uninstalls `module_ids` from `entity_id` in one batch call.
+fun uninstall_batch_as(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    module_ids: vector<u64>,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let mut req = generic_module::uninstall_batch(&mut entity, module_ids, &clock, scenario.ctx());
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    clock.destroy_for_testing();
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// The chosen modules leave the entity and the grid; the rest stay.
+#[test]
+fun uninstall_batch_removes_each_module() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    let ids = install_many(&mut scenario, entity_id, 0x100, 40);
+    let removed = vector::tabulate!(39, |i| ids[39 - i]);
+
+    uninstall_batch_as(&mut scenario, @0xA, entity_id, removed);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+    let grid = power_grid::power_grid(&entity);
+    removed.do!(|id| {
+        assert!(!entity.has_component(id));
+        assert!(!grid.is_module_connected(id));
+    });
+    assert!(entity.has_component(ids[0]));
+    assert!(grid.modules().length() == 1);
+    ts::return_shared(entity);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = generic_module::ENoModules)]
+fun uninstall_batch_empty_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    uninstall_batch_as(&mut scenario, @0xA, entity_id, vector[]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = generic_module::EModuleMissing)]
+fun uninstall_batch_missing_module_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    let ids = install_many(&mut scenario, entity_id, 0x100, 1);
+    uninstall_batch_as(&mut scenario, @0xA, entity_id, vector[ids[0], 0x999]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = core::entity::EComponentMissing)]
+fun uninstall_batch_duplicate_id_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    let ids = install_many(&mut scenario, entity_id, 0x100, 1);
+    uninstall_batch_as(&mut scenario, @0xA, entity_id, vector[ids[0], ids[0]]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = admin_service::EUnauthorizedAdmin)]
+fun uninstall_batch_by_non_admin_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+    let entity_id = share_with_grid(&mut scenario, 1);
+    let ids = install_many(&mut scenario, entity_id, 0x100, 2);
+    uninstall_batch_as(&mut scenario, @0xBAD, entity_id, ids);
+
+    abort
+}

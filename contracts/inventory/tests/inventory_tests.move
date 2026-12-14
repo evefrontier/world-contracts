@@ -3006,3 +3006,91 @@ fun install_many_and_migrate_many_close_their_requests() {
     ts::return_shared(from);
     scenario.end();
 }
+
+// === uninstall_batch ===
+
+fun uninstall_batch_as(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    component_ids: vector<u64>,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let mut req = inventory::uninstall_batch(&mut entity, component_ids, &clock, scenario.ctx());
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    clock.destroy_for_testing();
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// Each Inventory leaves the entity and grid, and emits its teardown events in input order.
+#[test]
+fun uninstall_batch_destroys_each_inventory() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let (entity_id, _) = stocked_pair(&mut scenario);
+    install_batch_as(&mut scenario, ADMIN, entity_id, vector[0x300, 0x301]);
+    let ids = vector[0x301, MODULE_ID, 0x300];
+
+    uninstall_batch_as(&mut scenario, ADMIN, entity_id, ids);
+
+    let torn_down = event::events_by_type<inventory::InventoryUninstalled>();
+    assert!(torn_down.length() == 3);
+    3u64.do!(|i| {
+        let (e_id, component_id, used_before, balance_count, _) = inventory::uninstalled_fields(
+            &torn_down[i],
+        );
+        assert!(e_id == entity_id && component_id == ids[i]);
+        let stocked = component_id == MODULE_ID;
+        assert!((used_before == 200) == stocked && (balance_count == 1) == stocked);
+    });
+    let destroyed = event::events_by_type<item::ItemsDestroyed>();
+    assert!(destroyed.length() == 1);
+    let (_, component_id, _, _) = item::items_destroyed_fields(&destroyed[0]);
+    assert!(component_id == MODULE_ID);
+
+    ts::next_tx(&mut scenario, ADMIN);
+    let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+    ids.do!(|id| {
+        assert!(!entity.has_component(id));
+        assert!(!power_grid::power_grid(&entity).is_module_connected(id));
+    });
+    ts::return_shared(entity);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = inventory::ENoInventories)]
+fun uninstall_batch_empty_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let entity_id = share_grid_entity(&mut scenario, 1, b"test");
+    uninstall_batch_as(&mut scenario, ADMIN, entity_id, vector[]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = inventory::EComponentMissing)]
+fun uninstall_batch_missing_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let entity_id = share_grid_entity(&mut scenario, 1, b"test");
+    install_batch_as(&mut scenario, ADMIN, entity_id, vector[0x300]);
+    uninstall_batch_as(&mut scenario, ADMIN, entity_id, vector[0x300, 0x999]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = admin_service::EUnauthorizedAdmin)]
+fun uninstall_batch_by_non_admin_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    let entity_id = share_grid_entity(&mut scenario, 1, b"test");
+    install_batch_as(&mut scenario, ADMIN, entity_id, vector[0x300]);
+    uninstall_batch_as(&mut scenario, OWNER, entity_id, vector[0x300]);
+
+    abort
+}

@@ -258,6 +258,35 @@ public fun uninstall(
     req
 }
 
+/// `uninstall` for many generic modules under one lock and one admin request. The
+/// grid settles and regrants once for the batch.
+public fun uninstall_batch(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): Request {
+    assert!(!component_ids.is_empty(), ENoModules);
+    component_ids.do_ref!(
+        |id| assert!(entity.has_component_with_type<GenericModule>(*id), EModuleMissing),
+    );
+    let (components, req) = entity.uninstall_batch<GenericModule>(
+        component_ids,
+        generic_module_permit(),
+        ctx,
+    );
+    components.do!(|c| {
+        let GenericModule { type_id: _, data: _ } = c.unwrap(generic_module_permit());
+    });
+    grid_load::disconnect_batch<GenericModule>(
+        entity,
+        component_ids,
+        generic_module_permit(),
+        clock,
+    );
+    req
+}
+
 /// Uninstall a generic module and return its bytes, disconnecting it from the power grid.
 public fun extract_for_migration(
     entity: &mut Entity,

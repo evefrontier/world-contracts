@@ -332,6 +332,45 @@ public fun uninstall(
     req
 }
 
+/// `uninstall` for many Inventories under one lock and one admin request. The grid
+/// settles and regrants once for the batch. Each Inventory emits
+/// `InventoryUninstalled` and its `ItemsDestroyed` batches, in input order.
+public fun uninstall_batch(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): Request {
+    assert!(!component_ids.is_empty(), ENoInventories);
+    component_ids.do_ref!(
+        |id| assert!(entity.has_component_with_type<Inventory>(*id), EComponentMissing),
+    );
+    let (mut components, req) = entity.uninstall_batch<Inventory>(
+        component_ids,
+        inventory_permit(),
+        ctx,
+    );
+    grid_load::disconnect_batch<Inventory>(entity, component_ids, inventory_permit(), clock);
+    let entity_id = entity.id();
+    components.reverse();
+    component_ids.do!(|component_id| {
+        let Inventory { items, type_id: _, capacity: _, used } = components
+            .pop_back()
+            .unwrap(inventory_permit());
+        let balance_count = items.balance_count();
+        event::emit(InventoryUninstalled {
+            entity_id,
+            component_id,
+            used_before: used,
+            balance_count,
+            batch_count: balance_count.div_ceil(EVENT_BATCH_SIZE),
+        });
+        item::drain_and_destroy(items, entity_id, component_id, EVENT_BATCH_SIZE);
+    });
+    components.destroy_empty();
+    req
+}
+
 /// Move the Inventory at `component_id` from `from` to `to` with its items, and
 /// its grid connection with it. Nothing is burned. Admin-gated: returns
 /// `from`'s request, then `to`'s.

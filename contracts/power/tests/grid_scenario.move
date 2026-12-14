@@ -257,6 +257,16 @@ public fun disconnect_consumer(entity: &mut Entity, module_id: u64, clock: &Cloc
     grid_load::disconnect<Consumer>(entity, module_id, std::internal::permit<Consumer>(), clock);
 }
 
+/// `disconnect_consumer` for many modules in one batch.
+public fun disconnect_consumers(entity: &mut Entity, module_ids: vector<u64>, clock: &Clock) {
+    grid_load::disconnect_batch<Consumer>(
+        entity,
+        module_ids,
+        std::internal::permit<Consumer>(),
+        clock,
+    );
+}
+
 /// Uninstall the `Consumer` at `module_id`, leaving the grid.
 public fun uninstall_module(
     scenario: &mut ts::Scenario,
@@ -276,6 +286,34 @@ public fun uninstall_module(
     grid_load::disconnect<Consumer>(
         &mut entity,
         module_id,
+        std::internal::permit<Consumer>(),
+        clock,
+    );
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// Uninstall every `Consumer` in `module_ids` in one batch, leaving the grid.
+public fun uninstall_modules(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    module_ids: vector<u64>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let (consumers, mut req) = entity.uninstall_batch<Consumer>(
+        module_ids,
+        std::internal::permit<Consumer>(),
+        scenario.ctx(),
+    );
+    consumers.do!(|c| { let Consumer {} = c.unwrap(std::internal::permit<Consumer>()); });
+    grid_load::disconnect_batch<Consumer>(
+        &mut entity,
+        module_ids,
         std::internal::permit<Consumer>(),
         clock,
     );
