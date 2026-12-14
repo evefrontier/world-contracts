@@ -1,34 +1,131 @@
 {
-  "mvr": {
+  "chainId": "4c78adac",
+  "packages": {
     "core": {
-      "appCap": "0xa6b1c782438550f2ae3e4dea47efc8b78e3590e03d23a4651a185a8816294bb3"
+      "originalId": "0x69391a9f041505d76bca1377f013a71c3330512925a2ba8b66585cd459a63c68",
+      "publishedAt": "0x69391a9f041505d76bca1377f013a71c3330512925a2ba8b66585cd459a63c68",
+      "upgradeCap": "0x2e069e38392cc874b663f5b23ed6f9613ca3fc6f9d7951628efe7ff5056b48eb",
+      "version": 1
     },
     "character": {
-      "appCap": "0x0cba174879128bf6e45f4d79a9bb00e1f7412023f80508869d65cd3eca46f417"
-    },
-    "inventory": {
-      "appCap": "0x806a1c21aad53c1f0b0606aede074e7043dd3386c830fcee509d2fe58c33dd7a"
+      "originalId": "0xb7e1d0005ca7a53bb38ed60070738dd03372440c4e0a09d43987e7dc46349c12",
+      "publishedAt": "0xb7e1d0005ca7a53bb38ed60070738dd03372440c4e0a09d43987e7dc46349c12",
+      "upgradeCap": "0x5c3bfb5e2b486a7955a7ba35691a894d02170884353449db2ee7239750cd5254",
+      "version": 1
     },
     "metadata": {
-      "appCap": "0x69a202fe7feacaf4c964be6ade52c4c90fd1b35d5760b13dbb4492c722f4334c"
+      "originalId": "0x2feb4f4e7ddadb053c445426e5104d2482b64f2f8b3803c914cf4974da3b0254",
+      "publishedAt": "0x2feb4f4e7ddadb053c445426e5104d2482b64f2f8b3803c914cf4974da3b0254",
+      "upgradeCap": "0x57b187565bbe9e1252131cc196388c22c54cdb166ee551315048ade37e4ba574",
+      "version": 1
+    },
+    "creation": {
+      "originalId": "0xb62f90d0907fc4a76d94b8ff3446ef17f44a203663c6d85945ed54d628042281",
+      "publishedAt": "0xb62f90d0907fc4a76d94b8ff3446ef17f44a203663c6d85945ed54d628042281",
+      "upgradeCap": "0x42df0788ca07d9d578f956b48577078aa13595b191daab6145e87a1a969e1d1e",
+      "version": 1
+    },
+    "variant": {
+      "originalId": "0x36c569fed82d786c3fe6edc31e85252df8d6ac585da471f86c2a2b04aeaafc4f",
+      "publishedAt": "0x36c569fed82d786c3fe6edc31e85252df8d6ac585da471f86c2a2b04aeaafc4f",
+      "upgradeCap": "0x1632137698fed50b09b38c16f1dbe89ffb0955aff9f594bff19ec9f2c4a0c2fe",
+      "version": 1
+    },
+    "power": {
+      "originalId": "0x83d87ac49045b7a439fb03ea9453bbfa75b783a733a13ae90145fed943e2c72f",
+      "publishedAt": "0x83d87ac49045b7a439fb03ea9453bbfa75b783a733a13ae90145fed943e2c72f",
+      "upgradeCap": "0xe51608052345a850b73c05d6a406e6886891cdb616dfe88452ac7a544a0b9cdf",
+      "version": 1
+    },
+    "inventory": {
+      "originalId": "0x08f6ccd3c9759f6982d9275d4300315f4d3daf58db106435efb344498b5da53d",
+      "publishedAt": "0x08f6ccd3c9759f6982d9275d4300315f4d3daf58db106435efb344498b5da53d",
+      "upgradeCap": "0x6ccc26d7c443194826bad27b729ca341d7d5ce7dc6b16a2fb8a98733f2f7e8b0",
+      "version": 1
+    },
+    "generic_module": {
+      "originalId": "0xb97572a176f61aee470d4bd663b90ff5e81e1c3992a36d62f0aca70597661837",
+      "publishedAt": "0xb97572a176f61aee470d4bd663b90ff5e81e1c3992a36d62f0aca70597661837",
+      "upgradeCap": "0x662ec6f31c3560214792bb35ed08ec8ffc37eac72ba4391529229adafea8e9a9",
+      "version": 1
+    },
+    "killmail": {
+      "originalId": "0x28b3e4df4b981306ca71d4553987ec59fa528c24061ceb53bcaeb86ac4efc6a6",
+      "publishedAt": "0x28b3e4df4b981306ca71d4553987ec59fa528c24061ceb53bcaeb86ac4efc6a6",
+      "upgradeCap": "0xad64e27a200ecf58dacd0244eda5219601c52088a738e55ad41a259a41f1301d",
+      "version": 1
+    }
+  },
+  "sharedObjects": {
+    "objectRegistry": {
+      "id": "0x38c29224449f6ddac6ea6c0d0680ebb318c4c373daeb25d6847e9c366f0e2ac8",
+      "initialSharedVersion": "656380343",
+      "type": "0x69391a9f041505d76bca1377f013a71c3330512925a2ba8b66585cd459a63c68::object_registry::ObjectRegistry"
+    },
+    "adminAcl": {
+      "id": "0x88314f99190dcee8998b261ff2d1668bd1af379d10f684bbfe61e9517a73d2eb",
+      "initialSharedVersion": "656380343",
+      "type": "0x69391a9f041505d76bca1377f013a71c3330512925a2ba8b66585cd459a63c68::admin_service::AdminACL"
+    },
+    "variantRegistry": {
+      "id": "0xe37bdab5d996f480644671c70340974523d0b8e8ac2505611904afeab0feb072",
+      "initialSharedVersion": "656380347",
+      "type": "0x36c569fed82d786c3fe6edc31e85252df8d6ac585da471f86c2a2b04aeaafc4f::variant::VariantRegistry"
+    },
+    "killmailRegistry": {
+      "id": "0x638079777acca86502e0f0e64c96a01e03b366e2da40b148d4e8370333ef93ca",
+      "initialSharedVersion": "656380351",
+      "type": "0x28b3e4df4b981306ca71d4553987ec59fa528c24061ceb53bcaeb86ac4efc6a6::registry::KillmailRegistry"
+    }
+  },
+  "mvr": {
+    "core": {
+      "appCap": "0xa6b1c782438550f2ae3e4dea47efc8b78e3590e03d23a4651a185a8816294bb3",
+      "name": "@evefrontier/world-core",
+      "packageInfo": "0xaa293a12f1598f502ce1ea78da5252f859a9828011f0e29ab40d6162481af263"
+    },
+    "character": {
+      "appCap": "0x0cba174879128bf6e45f4d79a9bb00e1f7412023f80508869d65cd3eca46f417",
+      "name": "@evefrontier/world-character",
+      "packageInfo": "0x58e48eddd09378785f86b525df519e8aba2ead83f9cf0549fb5c3100fa7cde9f"
+    },
+    "inventory": {
+      "appCap": "0x806a1c21aad53c1f0b0606aede074e7043dd3386c830fcee509d2fe58c33dd7a",
+      "name": "@evefrontier/world-inventory",
+      "packageInfo": "0x161bc01a5ee73c6621eb270641248dd18f8d4c0a6ab5d5d5ae24e02178d9583a"
+    },
+    "metadata": {
+      "appCap": "0x69a202fe7feacaf4c964be6ade52c4c90fd1b35d5760b13dbb4492c722f4334c",
+      "name": "@evefrontier/world-metadata",
+      "packageInfo": "0xcfa7f27da27d48804be7879b9861937a47231c542dd91f1634366072654cb675"
     },
     "currency": {
       "appCap": "0xc2346c5e6d8259f8675933ef8442d55a518ac5defe60af6af47ff4e77cabe01f"
     },
     "creation": {
-      "appCap": "0xda39b84328579eefeaafe781fc7bab6188574bfc4fae60c5537b782ff3f0540b"
+      "appCap": "0xda39b84328579eefeaafe781fc7bab6188574bfc4fae60c5537b782ff3f0540b",
+      "name": "@evefrontier/world-creation",
+      "packageInfo": "0x3370cf59fb53cc6e50a12e205c54098531bdd0dc86648da1e6e5e424bbc8cdaa"
     },
     "variant": {
-      "appCap": "0x05a1bef6531a5a461002c0c4780990dcbadbfc15ccdd8fb3363b3cf9dacf3af9"
+      "appCap": "0x05a1bef6531a5a461002c0c4780990dcbadbfc15ccdd8fb3363b3cf9dacf3af9",
+      "name": "@evefrontier/world-variant",
+      "packageInfo": "0x1f2b96df73241487064e7f750d09c79bffb1ef65ca48dffc63553a3eaf2f7ac7"
     },
     "power": {
-      "appCap": "0xb75ec2bc0bdc2863b6030114838b7061caa89a74db59a2bf453b841a4bef0732"
+      "appCap": "0xb75ec2bc0bdc2863b6030114838b7061caa89a74db59a2bf453b841a4bef0732",
+      "name": "@evefrontier/world-power",
+      "packageInfo": "0x1014d59dcc1505ccec9c16ff481f8a34cf11a7fba05f3d5ca05280d96a75bbd7"
     },
     "generic_module": {
-      "appCap": "0x6ad1f1386d6b7b557ba1ac671623e238f3c4a3bea2d3835588b9ce4e8bc79763"
+      "appCap": "0x6ad1f1386d6b7b557ba1ac671623e238f3c4a3bea2d3835588b9ce4e8bc79763",
+      "name": "@evefrontier/world-generic-module",
+      "packageInfo": "0x18145821ada64499beb61f9246c2455d306816e28f586c0a7877ae8d2e503c39"
     },
     "killmail": {
-      "appCap": "0xf4d36ece7e0bb2c7a9217d65717afac76d04f717b1b37c1ca5d5d14fc89ba780"
+      "appCap": "0xf4d36ece7e0bb2c7a9217d65717afac76d04f717b1b37c1ca5d5d14fc89ba780",
+      "name": "@evefrontier/world-killmail",
+      "packageInfo": "0x4a1c121c398d26142b4159bf262c23b3d31df3a35169a00fd048489c7077d809"
     }
   }
 }
