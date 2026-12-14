@@ -49,8 +49,8 @@ preset until the next release.
 
 ## Deploying
 
-Deploys are manual: **Actions → Deploy World** ([`deploy.yml`](../.github/workflows/deploy.yml))
-or **Deploy Currency** ([`deploy-currency.yml`](../.github/workflows/deploy-currency.yml)).
+Deploys are manual: **Actions → Deploy/Upgrade World** ([`deploy.yml`](../.github/workflows/deploy.yml))
+or **Deploy/Upgrade Currency** ([`deploy-currency.yml`](../.github/workflows/deploy-currency.yml)).
 Run them **from `main`**.
 
 | Input | Meaning |
@@ -58,7 +58,6 @@ Run them **from `main`**.
 | `image_tag` | The released image to deploy, e.g. `dev-v1.2.0`, or `1.2.0` for stable tag `v1.2.0` (stable images drop the `v`) |
 | `env` | `dev`, `test`, `uat`, `ptu` or `live` (all on testnet; `live` moves to mainnet at launch, see `LIVE_NETWORK` in [`scripts/lib.sh`](../scripts/lib.sh)) |
 | `mode` | `upgrade`: new version of the existing packages. `deploy`: fresh publish plus MVR `set_network` |
-| `version` | On-chain package version the MVR git metadata is recorded for (`1` after a fresh publish, then `2`, `3`, … per upgrade) |
 
 Each GitHub environment holds its own keys and rules:
 
@@ -78,14 +77,20 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 
 ### Typical flows
 
-- **Dev:** merge PRs → tag `dev-vX.Y.Z` → Release → Deploy World (`env: dev`, `mode: upgrade`) →
+- **Dev:** merge PRs → tag `dev-vX.Y.Z` → Release → Deploy/Upgrade World (`env: dev`, `mode: upgrade`) →
   merge the records PR.
-- **Stable:** tag `vX.Y.Z` → Release → Deploy World (`image_tag: X.Y.Z`) to `test`, then `uat` and `ptu`,
+- **Stable:** tag `vX.Y.Z` → Release → Deploy/Upgrade World (`image_tag: X.Y.Z`) to `test`, then `uat` and `ptu`,
   then `live`, approving each → merge each records PR.
-- **Currency:** same, with **Deploy Currency**. Its `mode` defaults to `deploy`; use `upgrade` for an
+- **Currency:** same, with **Deploy/Upgrade Currency**. Its `mode` defaults to `deploy`; use `upgrade` for an
   existing currency package. After a `deploy`, the deployer's 10M EVE allocation is sent to the
   environment's `EXCHANGE_ADDRESS` variable (Settings → Environments → `<env>` → Variables). If it
   is unset, the EVE stays with the deployer and the run logs a warning.
+- **EVE from the treasury:** **Transfer EVE From Treasury**
+  ([`transfer-eve-treasury.yml`](../.github/workflows/transfer-eve-treasury.yml)) sends `amount` whole
+  EVE to the environment's `EXCHANGE_ADDRESS` variable, or to `recipient` if given. It signs with the
+  env's deployer key, which holds the `AdminCap`. `dry_run` is on by default: it shows the treasury
+  balance and stops. Locally:
+  `ENV=<env> RECIPIENT=0x… AMOUNT=<eve> pnpm --filter @evefrontier/world-sdk transfer:eve-treasury`.
 
 ### First deploy to an environment
 

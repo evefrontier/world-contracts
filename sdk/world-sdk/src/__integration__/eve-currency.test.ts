@@ -2,7 +2,13 @@ import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519'
 import { Transaction } from '@mysten/sui/transactions'
 import { describe, expect, it } from 'vitest'
 import { eveCurrency } from '../config/shared-objects.js'
-import { eveCoinType, transferEve } from '../packages/currency.js'
+import {
+  eveAdminCapType,
+  eveCoinType,
+  eveTreasuryType,
+  transferEve,
+  transferFromTreasury,
+} from '../packages/currency.js'
 import {
   expectSuccess,
   loadLocalnetWorld,
@@ -67,5 +73,27 @@ describe('EVE currency (localnet)', () => {
       coinType,
     })
     expect(BigInt(senderBalance.balance)).toBe(before - AMOUNT_RAW)
+  })
+
+  it('transferFromTreasury moves treasury EVE to a recipient', async () => {
+    const coinType = eveCoinType(config)
+    const recipient = Ed25519Keypair.generate().toSuiAddress()
+    const ownedId = async (type: string) => {
+      const res = await client.listOwnedObjects({ owner: signer, type })
+      expect(res.objects, `deployer should own one ${type}`).toHaveLength(1)
+      return res.objects[0].objectId
+    }
+
+    const tx = new Transaction()
+    transferFromTreasury(tx, config, {
+      treasury: await ownedId(eveTreasuryType(config)),
+      adminCap: await ownedId(eveAdminCapType(config)),
+      amountRaw: AMOUNT_RAW,
+      recipient,
+    })
+    await expectSuccess(client, tx)
+
+    const { balance } = await client.getBalance({ owner: recipient, coinType })
+    expect(BigInt(balance.balance)).toBe(AMOUNT_RAW)
   })
 })
