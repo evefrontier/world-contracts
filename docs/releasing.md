@@ -83,6 +83,12 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
   then `live`, approving each → merge each records PR.
 - **Currency:** same, with **Deploy/Upgrade Currency**. Its `mode` defaults to `deploy`; use `upgrade` for an
   existing currency package.
+- **EVE from the treasury:** **Transfer EVE From Treasury**
+  ([`transfer-eve-treasury.yml`](../.github/workflows/transfer-eve-treasury.yml)) sends `amount` whole
+  EVE to the environment's `EXCHANGE_ADDRESS` variable, or to `recipient` if given. It signs with the
+  env's deployer key, which holds the `AdminCap`. `dry_run` is on by default: it shows the treasury
+  balance and stops. Locally:
+  `ENV=<env> RECIPIENT=0x… AMOUNT=<eve> pnpm --filter @evefrontier/world-sdk transfer:eve-treasury`.
 
 ### First deploy to an environment
 

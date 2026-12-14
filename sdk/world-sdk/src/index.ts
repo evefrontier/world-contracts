@@ -94,9 +94,13 @@ export {
 } from './packages/core.js'
 export {
   currencyPackage,
+  eveAdminCapType,
   eveCoinType,
+  eveTreasuryType,
   type TransferEveArgs,
+  type TransferFromTreasuryArgs,
   transferEve,
+  transferFromTreasury,
 } from './packages/currency.js'
 export {
   genericModuleData,

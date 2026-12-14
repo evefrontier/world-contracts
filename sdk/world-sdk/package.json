@@ -43,7 +43,8 @@
         "seed:power-grids": "tsx scripts/seed-power-grids.ts",
         "configure:admins": "tsx scripts/configure-admins.ts",
         "finalize:eve": "tsx scripts/finalize-eve-currency.ts",
-        "transfer:eve": "tsx scripts/transfer-eve.ts"
+        "transfer:eve": "tsx scripts/transfer-eve.ts",
+        "transfer:eve-treasury": "tsx scripts/transfer-eve-treasury.ts"
     },
     "peerDependencies": {
         "@mysten/sui": "^3.0.1"
