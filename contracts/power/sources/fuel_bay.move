@@ -50,6 +50,20 @@ public(package) fun install(
     req
 }
 
+/// Install a fuel bay under each of `component_ids` under one admin request.
+public(package) fun install_batch(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    names: vector<Option<String>>,
+    ctx: &mut TxContext,
+): Request {
+    let entity_id = entity.id();
+    let bays = vector::tabulate!(component_ids.length(), |_| FuelBay {});
+    let req = entity.install_batch(component_ids, names, bays, VERSION, fuel_bay_permit(), ctx);
+    component_ids.do!(|component_id| event::emit(FuelBayInstalled { entity_id, component_id }));
+    req
+}
+
 // === View Functions ===
 
 /// Abort unless a fuel bay of this version is installed under `component_id`.
@@ -71,6 +85,20 @@ public(package) fun uninstall(
     let (bay_component, req) = entity.uninstall<FuelBay>(component_id, fuel_bay_permit(), ctx);
     let FuelBay {} = bay_component.unwrap(fuel_bay_permit());
     event::emit(FuelBayUninstalled { entity_id: entity.id(), component_id });
+    req
+}
+
+/// Remove the fuel bays at `component_ids` under one admin request.
+public(package) fun uninstall_batch(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    ctx: &mut TxContext,
+): Request {
+    component_ids.do_ref!(|id| assert_installed(entity, *id));
+    let (bays, req) = entity.uninstall_batch<FuelBay>(component_ids, fuel_bay_permit(), ctx);
+    bays.do!(|c| { let FuelBay {} = c.unwrap(fuel_bay_permit()); });
+    let entity_id = entity.id();
+    component_ids.do!(|component_id| event::emit(FuelBayUninstalled { entity_id, component_id }));
     req
 }
 

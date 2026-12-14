@@ -59,6 +59,10 @@ const EVariantWrongTenant: vector<u8> = b"Fuel variant belongs to another tenant
 const EFuelBayOffline: vector<u8> = b"Fuel bay is offline";
 #[error(code = 22)]
 const EFuelBayTooHeavy: vector<u8> = b"Fuel mass would exceed the cap on one fuel bay";
+#[error(code = 23)]
+const ENoFuelBays: vector<u8> = b"No fuel bays given";
+#[error(code = 24)]
+const ELengthMismatch: vector<u8> = b"Fuel bay arguments differ in length";
 
 // === Structs ===
 
@@ -248,6 +252,87 @@ public fun migrate(
         state.containment_rating(),
         option::some(fuel),
         state.bay_online(),
+        clock,
+        ctx,
+    );
+    (from_req, to_req)
+}
+
+/// `install` for many fuel bays under one lock and one admin request: entry `i`
+/// of each vector describes bay `component_ids[i]`, which takes back its stash
+/// if this grid holds one. The grid settles and regrants once for the batch.
+public fun install_batch(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    names: vector<Option<String>>,
+    capacities: vector<u64>,
+    containment_ratings: vector<u64>,
+    onlines: vector<bool>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): Request {
+    let count = component_ids.length();
+    assert!(count > 0, ENoFuelBays);
+    assert!(
+        names.length() == count && capacities.length() == count
+            && containment_ratings.length() == count && onlines.length() == count,
+        ELengthMismatch,
+    );
+    connect_batch(
+        entity,
+        component_ids,
+        names,
+        capacities,
+        containment_ratings,
+        vector::tabulate!(count, |_| option::none()),
+        onlines,
+        clock,
+        ctx,
+    )
+}
+
+/// `uninstall` for many fuel bays under one lock and one admin request: each
+/// bay's fuel stays on this grid as its stash. The grid settles and regrants
+/// once for the batch.
+public fun uninstall_batch(
+    entity: &mut Entity,
+    fuel_bay_ids: vector<u64>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): Request {
+    let (req, fuels) = detach_batch(entity, fuel_bay_ids, clock, ctx);
+    let grid = power_grid::grid_mut(entity);
+    fuel_bay_ids.length().do!(|i| grid.stash_fuel(fuel_bay_ids[i], fuels[i]));
+    req
+}
+
+/// `migrate` for many fuel bays under one request per entity, each with its
+/// exact fuel and online state. Each grid settles and regrants once for the
+/// batch. Returns `from`'s request, then `to`'s.
+public fun migrate_batch(
+    from: &mut Entity,
+    to: &mut Entity,
+    fuel_bay_ids: vector<u64>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): (Request, Request) {
+    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
+    assert!(!fuel_bay_ids.is_empty(), ENoFuelBays);
+    fuel_bay_ids.do_ref!(
+        |id| assert!(power_grid::is_fuel_bay_connected(from, *id), EFuelBayNotConnected),
+    );
+    let states = fuel_bay_ids.map_ref!(|id| power_grid::fuel_bay_state(from, *id));
+    let names = fuel_bay_ids.map_ref!(|id| fuel_bay::name(from, *id));
+    // The fuel goes straight across: it is never stashed on `from`.
+    let (from_req, fuels) = detach_batch(from, fuel_bay_ids, clock, ctx);
+    let to_req = connect_batch(
+        to,
+        fuel_bay_ids,
+        names,
+        states.map_ref!(|s| s.capacity()),
+        states.map_ref!(|s| s.containment_rating()),
+        fuels.map!(|fuel| option::some(fuel)),
+        states.map_ref!(|s| s.bay_online()),
         clock,
         ctx,
     );
@@ -589,6 +674,48 @@ fun connect(
     req
 }
 
+/// `connect` for many bays: one admin request, one settle and one regrant.
+/// `moved[i]` is bay `i`'s fuel if given, else this grid's stash for it, else nothing.
+fun connect_batch(
+    entity: &mut Entity,
+    fuel_bay_ids: vector<u64>,
+    names: vector<Option<String>>,
+    capacities: vector<u64>,
+    containment_ratings: vector<u64>,
+    moved: vector<Option<Fuel>>,
+    onlines: vector<bool>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): Request {
+    let entity_id = entity.id();
+    let req = fuel_bay::install_batch(entity, fuel_bay_ids, names, ctx);
+    let grid = power_grid::grid_mut(entity);
+    grid.settle(clock);
+    fuel_bay_ids.length().do!(|i| {
+        let fuel_bay_id = fuel_bay_ids[i];
+        let stash = grid.take_stash(fuel_bay_id);
+        assert!(moved[i].is_none() || stash.is_none(), EStashExists);
+        assert_room_for_bay(grid);
+        let restored = if (moved[i].is_some()) moved[i] else stash;
+        let fuel = restored.destroy_or!(power_grid::empty_fuel());
+        assert_fits(capacities[i], &fuel);
+        grid.connect_fuel_bay(fuel_bay_id, capacities[i], containment_ratings[i], fuel);
+        if (onlines[i]) grid.set_bay_online(fuel_bay_id, true);
+    });
+    grid.regrant(entity_id);
+    fuel_bay_ids.length().do!(|i| {
+        let fuel_bay_id = fuel_bay_ids[i];
+        event::emit(FuelBayAttached {
+            entity_id,
+            fuel_bay_id,
+            capacity: capacities[i],
+            containment_rating: containment_ratings[i],
+        });
+        if (onlines[i]) event::emit(FuelBayToggled { entity_id, fuel_bay_id, online: true });
+    });
+    req
+}
+
 /// Uninstall the bay component and disconnect it from the grid, returning its
 /// fuel. The caller stashes the fuel or moves it on.
 fun detach(
@@ -606,6 +733,28 @@ fun detach(
     grid.regrant(entity_id);
     event::emit(FuelBayDetached { entity_id, fuel_bay_id });
     (req, fuel)
+}
+
+/// `detach` for many bays: one admin request, one settle and one regrant.
+/// Returns each bay's fuel in input order.
+fun detach_batch(
+    entity: &mut Entity,
+    fuel_bay_ids: vector<u64>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): (Request, vector<Fuel>) {
+    assert!(!fuel_bay_ids.is_empty(), ENoFuelBays);
+    fuel_bay_ids.do_ref!(
+        |id| assert!(power_grid::is_fuel_bay_connected(entity, *id), EFuelBayNotConnected),
+    );
+    let entity_id = entity.id();
+    let req = fuel_bay::uninstall_batch(entity, fuel_bay_ids, ctx);
+    let grid = power_grid::grid_mut(entity);
+    grid.settle(clock);
+    let fuels = fuel_bay_ids.map_ref!(|id| grid.disconnect_fuel_bay(*id));
+    grid.regrant(entity_id);
+    fuel_bay_ids.do!(|fuel_bay_id| event::emit(FuelBayDetached { entity_id, fuel_bay_id }));
+    (req, fuels)
 }
 
 /// Take `quantity` from the pool of `fuel_type` and return what it holds after.

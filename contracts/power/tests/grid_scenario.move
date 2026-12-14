@@ -1475,6 +1475,68 @@ public fun migrate_fuel(
     });
 }
 
+/// `sender` installs fuel bays `fuel_bay_ids` on `entity_id` in one batch.
+public fun install_fuel_bays(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    fuel_bay_ids: vector<u64>,
+    capacities: vector<u64>,
+    onlines: vector<bool>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let n = fuel_bay_ids.length();
+    let mut req = grid_fuel::install_batch(
+        &mut entity,
+        fuel_bay_ids,
+        vector::tabulate!(n, |_| option::none()),
+        capacities,
+        vector::tabulate!(n, |_| CONTAINMENT_RATING),
+        onlines,
+        clock,
+        scenario.ctx(),
+    );
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `sender` uninstalls fuel bays `fuel_bay_ids` from `entity_id` in one batch.
+public fun uninstall_fuel_bays(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    fuel_bay_ids: vector<u64>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = grid_fuel::uninstall_batch(&mut entity, fuel_bay_ids, clock, scenario.ctx());
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `sender` moves fuel bays `fuel_bay_ids` from `from_id` to `to_id` in one batch.
+public fun migrate_fuel_bays(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    from_id: ID,
+    to_id: ID,
+    fuel_bay_ids: vector<u64>,
+    clock: &Clock,
+) {
+    migrate_with!(scenario, sender, from_id, to_id, |from, to, ctx| {
+        grid_fuel::migrate_batch(from, to, fuel_bay_ids, clock, ctx)
+    });
+}
+
 macro fun migrate_with(
     $scenario: &mut ts::Scenario,
     $sender: address,
