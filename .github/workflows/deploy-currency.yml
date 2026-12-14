@@ -21,11 +21,6 @@ on:
         options: [upgrade, deploy]
         default: deploy
         required: true
-      version:
-        description: On-chain version to record git metadata for (e.g. 1, 2)
-        type: string
-        default: "1"
-        required: true
 
 concurrency:
   group: deploy-currency-${{ inputs.env }}
@@ -79,7 +74,6 @@ jobs:
           APPCAP_KEY: ${{ secrets.SUI_APPCAP_KEY }}
           TARGET_ENV: ${{ inputs.env }}
           MODE: ${{ inputs.mode }}
-          VERSION: ${{ inputs.version }}
           NET: ${{ steps.cfg.outputs.net }}
           CONTAINER: deploy-currency-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
@@ -91,7 +85,7 @@ jobs:
           docker create --name "$CONTAINER" \
             -e CI=true \
             -e DEPLOYER_KEY -e APPCAP_KEY \
-            -e TARGET_ENV -e MODE -e VERSION -e NET \
+            -e TARGET_ENV -e MODE -e NET \
             -e COMMIT="${{ github.sha }}" \
             --entrypoint bash \
             "${{ steps.cfg.outputs.image }}" \
@@ -127,7 +121,6 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           IMAGE_TAG: ${{ inputs.image_tag }}
-          VERSION: ${{ inputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -149,5 +142,5 @@ jobs:
             --base "$GITHUB_REF_NAME" \
             --head "$branch" \
             --title "$title" \
-            --body "Automated currency deployment records for \`${{ inputs.env }}\` from image \`$IMAGE_TAG\` (mode: ${{ inputs.mode }}, version: $VERSION, commit: ${{ github.sha }})." \
+            --body "Automated currency deployment records for \`${{ inputs.env }}\` from image \`$IMAGE_TAG\` (mode: ${{ inputs.mode }}, commit: ${{ github.sha }})." \
             || echo "PR creation blocked; open one from: https://github.com/${{ github.repository }}/compare/${GITHUB_REF_NAME}...${branch}?expand=1"

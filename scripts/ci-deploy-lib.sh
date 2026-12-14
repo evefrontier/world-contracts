@@ -62,9 +62,21 @@ ci_require_appcaps() {
     [[ "$missing" -eq 0 ]] || exit 1
 }
 
+# On-chain version of pkg on $TARGET_ENV, from [published.<env>] in its
+# Published.toml (just rewritten by the publish/upgrade). Args: package name.
+published_version() {
+    local v
+    v=$(awk -v sec="[published.$TARGET_ENV]" '
+        /^\[/ { in_sec = ($0 == sec); next }
+        in_sec && $1 == "version" { print $3; exit }
+    ' "contracts/$1/Published.toml")
+    [[ "$v" =~ ^[0-9]+$ ]] || { echo "ERROR: no [published.$TARGET_ENV] version for $1" >&2; exit 1; }
+    echo "$v"
+}
+
 # package-info → set-network → git-version.
 ci_mvr_deploy_pkg() {
-    local pkg=$1
+    local pkg=$1 version
 
     sui client switch --address "$DEPLOYER_ADDR" >/dev/null
     run ./scripts/mvr.sh package-info "$TARGET_ENV" "$pkg"
@@ -73,13 +85,15 @@ ci_mvr_deploy_pkg() {
     run ./scripts/mvr.sh set-network "$TARGET_ENV" "$pkg"
 
     sui client switch --address "$DEPLOYER_ADDR" >/dev/null
-    run ./scripts/mvr.sh git-version "$TARGET_ENV" "$pkg" "$VERSION" "$COMMIT"
+    version=$(published_version "$pkg")
+    run ./scripts/mvr.sh git-version "$TARGET_ENV" "$pkg" "$version" "$COMMIT"
 }
 
 # git-version only (upgrade path). Args: package names...
 ci_mvr_git_versions() {
-    local pkg
+    local pkg version
     for pkg in "$@"; do
-        run ./scripts/mvr.sh git-version "$TARGET_ENV" "$pkg" "$VERSION" "$COMMIT"
+        version=$(published_version "$pkg")
+        run ./scripts/mvr.sh git-version "$TARGET_ENV" "$pkg" "$version" "$COMMIT"
     done
 }
