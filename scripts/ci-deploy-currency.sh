@@ -5,7 +5,7 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/ci-deploy-lib.sh"
 
-: "${TARGET_ENV:?}" "${MODE:?}" "${NET:?}" "${COMMIT:?}" "${DEPLOYER_KEY:?}" "${VERSION:?}"
+: "${TARGET_ENV:?}" "${MODE:?}" "${NET:?}" "${COMMIT:?}" "${DEPLOYER_KEY:?}"
 
 PKG=currency
 
@@ -17,13 +17,17 @@ if [[ "$MODE" == "deploy" ]]; then
     ci_clear_published "$PKG"
 fi
 
+# Export the records on any exit. An upgrade rewrites Published.toml and the
+# next upgrade builds on it, so arm it first: a failed upgrade still exports
+# what landed. A failed fresh deploy is rerun, so arm it only once
+# deploy-currency.sh succeeds, for a later MVR failure.
+if [[ "$MODE" == "upgrade" ]]; then trap 'ci_export_artifacts "$PKG"' EXIT; fi
 run ./scripts/deploy-currency.sh "$TARGET_ENV" "$MODE"
+trap 'ci_export_artifacts "$PKG"' EXIT
 
 if [[ "$MODE" == "upgrade" ]]; then
     ci_mvr_git_versions "$PKG"
-    ci_export_artifacts "$PKG"
     exit 0
 fi
 
 ci_mvr_deploy_pkg "$PKG"
-ci_export_artifacts "$PKG"

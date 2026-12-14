@@ -1,4 +1,4 @@
-name: Deploy World
+name: Deploy/Upgrade World
 
 # Deploy/upgrade an already-built, tagged image to one environment.
 # workflow picks an image tag and ships exactly that artifact to a chosen env.
@@ -21,11 +21,6 @@ on:
         type: choice
         options: [upgrade, deploy]
         default: upgrade
-        required: true
-      version:
-        description: On-chain version to record git metadata for (e.g. 1, 2)
-        type: string
-        default: "1"
         required: true
 
 concurrency:
@@ -76,6 +71,7 @@ jobs:
         run: docker pull "${{ steps.cfg.outputs.image }}"
 
       - name: Deploy / upgrade on-chain (+ MVR)
+        id: deploy
         env:
           # The deployer signs publish/upgrade and the testnet MVR steps; the env's
           # AppCap key signs mainnet set_network.
@@ -83,7 +79,6 @@ jobs:
           APPCAP_KEY: ${{ secrets.SUI_APPCAP_KEY }}
           TARGET_ENV: ${{ inputs.env }}
           MODE: ${{ inputs.mode }}
-          VERSION: ${{ inputs.version }}
           NET: ${{ steps.cfg.outputs.net }}
           ADMIN_ADDRESSES: ${{ vars.ADMIN_ADDRESSES }}
           SPONSOR_ADDRESSES: ${{ vars.SPONSOR_ADDRESSES }}
@@ -108,7 +103,7 @@ jobs:
           docker create --name "$CONTAINER" \
             -e CI=true \
             -e DEPLOYER_KEY -e APPCAP_KEY \
-            -e TARGET_ENV -e MODE -e VERSION -e NET \
+            -e TARGET_ENV -e MODE -e NET \
             -e ADMIN_ADDRESSES -e SPONSOR_ADDRESSES \
             -e COMMIT="${{ github.sha }}" \
             --entrypoint bash \
@@ -123,16 +118,25 @@ jobs:
               exec scripts/ci-deploy.sh'
           docker cp "$seed" "$CONTAINER:/tmp/seed"
           rm -rf "$seed"
-          docker start -a "$CONTAINER"
+          # Keep going on failure: the container exports its records on any
+          # exit, and an upgrade that landed must still get its records PR.
+          rc=0
+          docker start -a "$CONTAINER" || rc=$?
 
           # ci-deploy.sh exports the artifacts to commit; copy that
           # dir out and lay them down where the next step expects them.
           tmp="$(mktemp -d)"
-          docker cp "$CONTAINER:/app/deployments/$env/records/." "$tmp/"
-          cp -r "$tmp/contracts/." contracts/
-          mkdir -p "deployments/$env"
-          cp "$tmp/world.json" "deployments/$env/world.json"
+          if docker cp "$CONTAINER:/app/deployments/$env/records/." "$tmp/" 2>/dev/null; then
+            cp -r "$tmp/contracts/." contracts/
+            mkdir -p "deployments/$env"
+            cp "$tmp/world.json" "deployments/$env/world.json"
+          else
+            echo "::warning::No records exported; nothing to commit."
+            # A run that succeeded must have exported records; don't report it green.
+            if [[ "$rc" -eq 0 ]]; then echo "::error::Deploy succeeded but its records could not be copied out."; rc=1; fi
+          fi
           rm -rf "$tmp"
+          exit "$rc"
 
       - name: Remove deploy container
         if: always()
@@ -142,7 +146,7 @@ jobs:
       # checks would never report. Open it as the records GitHub App instead.
       - name: Mint records PR token
         id: app-token
-        if: vars.RECORDS_APP_CLIENT_ID != ''
+        if: ${{ always() && steps.deploy.outcome != 'skipped' && vars.RECORDS_APP_CLIENT_ID != '' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RECORDS_APP_CLIENT_ID }}
@@ -152,10 +156,11 @@ jobs:
           permission-pull-requests: write
 
       - name: Open deployment records PR
+        if: ${{ always() && steps.deploy.outcome != 'skipped' }}
         env:
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           IMAGE_TAG: ${{ inputs.image_tag }}
-          VERSION: ${{ inputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -175,22 +180,28 @@ jobs:
           if [[ -z "${{ steps.app-token.outputs.token }}" ]]; then
             echo "::warning::RECORDS_APP_CLIENT_ID not set; the PR is opened with GITHUB_TOKEN and its checks will not run."
           fi
+          body="Automated ${{ github.workflow }} records for \`${{ inputs.env }}\` from image \`$IMAGE_TAG\` (mode: ${{ inputs.mode }}, commit: ${{ github.sha }})."
+          if [[ "$DEPLOY_OUTCOME" != "success" ]]; then
+            body+=$'\n\n'"**The deploy step failed** (run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). \`Published.toml\` matches the chain; \`world.json\` may be stale until the next successful upgrade. Finish the failed steps by hand."
+          fi
           gh pr create \
             --base "$GITHUB_REF_NAME" \
             --head "$branch" \
             --title "$title" \
-            --body "Automated deployment records for \`${{ inputs.env }}\` from image \`$IMAGE_TAG\` (mode: ${{ inputs.mode }}, version: $VERSION, commit: ${{ github.sha }})." \
+            --body "$body" \
             || echo "PR creation blocked; open one from: https://github.com/${{ github.repository }}/compare/${GITHUB_REF_NAME}...${branch}?expand=1"
 
       # wallet-core embeds each tier's package ids, type origins and
       # ObjectRegistry id; run its MVR cache workflow so it regenerates them and
       # opens a PR. That workflow decides whether anything changed, so this runs
-      # for every env. Optional and last, after the records are pushed: without
-      # the App both steps are skipped, and neither can fail the deploy
-      # (wallet-core's daily run catches up).
+      # for every env, and like the records PR it runs even when the deploy step
+      # failed (it reads MVR and the chain, not these records). Optional and
+      # last, after the records are pushed: without the App both steps are
+      # skipped, and neither can fail the deploy (wallet-core's daily run
+      # catches up).
       - name: Mint wallet-core dispatch token
         id: wallet-core-token
-        if: vars.WALLET_CORE_DISPATCH_APP_CLIENT_ID != ''
+        if: ${{ always() && steps.deploy.outcome != 'skipped' && vars.WALLET_CORE_DISPATCH_APP_CLIENT_ID != '' }}
         continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -203,9 +214,15 @@ jobs:
           permission-actions: write
 
       - name: Ask wallet-core to refresh its MVR cache
-        if: steps.wallet-core-token.outputs.token != ''
+        if: ${{ always() && steps.wallet-core-token.outputs.token != '' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.wallet-core-token.outputs.token }}
           OWNER: ${{ github.repository_owner }}
-        run: gh workflow run mvr-cache.yml --repo "$OWNER/wallet-core"
+          TARGET_ENV: ${{ inputs.env }}
+          MODE: ${{ inputs.mode }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        # Naming the deploy makes wallet-core retry until MVR has indexed it.
+        run: |
+          gh workflow run mvr-cache.yml --repo "$OWNER/wallet-core" \
+            -f env="$TARGET_ENV" -f mode="$MODE" -f image_tag="$IMAGE_TAG"
