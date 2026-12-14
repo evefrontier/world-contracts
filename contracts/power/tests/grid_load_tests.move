@@ -26,6 +26,7 @@ use power::{
         stored_draw,
         temp_action,
         uninstall_module,
+        uninstall_modules,
         impulse,
         burden,
         admin,
@@ -968,6 +969,57 @@ fun set_priority_by_non_owner_aborts() {
         entity_id,
         grid_scenario::operate_action_name(),
         |entity, req| grid_load::set_priority(entity, req, MOD_A, 3, &clock),
+    );
+
+    abort
+}
+
+// === disconnect_batch ===
+
+#[test]
+fun uninstall_batch_disconnects_all_and_others_regrant() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW / 2), &clock);
+    install_module(&mut scenario, entity_id, MOD_B, firm_power(DRAW / 2), &clock);
+    install_module(&mut scenario, entity_id, MOD_E, elastic_power(DRAW), &clock);
+    set_desired(&mut scenario, entity_id, MOD_A, true, &clock);
+    set_desired(&mut scenario, entity_id, MOD_B, true, &clock);
+    set_desired(&mut scenario, entity_id, MOD_E, true, &clock);
+    assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == OUTPUT - DRAW);
+
+    uninstall_modules(&mut scenario, entity_id, vector[MOD_B, MOD_A], &clock);
+
+    ts::next_tx(&mut scenario, admin());
+    {
+        let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+        let grid = power_grid::power_grid(&entity);
+        assert!(!grid.is_module_connected(MOD_A) && !grid.is_module_connected(MOD_B));
+        ts::return_shared(entity);
+    };
+    assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == DRAW);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = grid_load::EModuleStillInstalled)]
+fun disconnect_batch_while_installed_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    install_module(&mut scenario, entity_id, MOD_B, firm_power(DRAW), &clock);
+    uninstall_module(&mut scenario, entity_id, MOD_A, &clock);
+
+    temp_action!(
+        &mut scenario,
+        entity_id,
+        power_grid::online_requirement(MOD_B, DRAW, power_grid::firm()),
+        |entity, _req| grid_scenario::disconnect_consumers(entity, vector[MOD_B], &clock),
     );
 
     abort

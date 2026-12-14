@@ -257,6 +257,16 @@ public fun disconnect_consumer(entity: &mut Entity, module_id: u64, clock: &Cloc
     grid_load::disconnect<Consumer>(entity, module_id, std::internal::permit<Consumer>(), clock);
 }
 
+/// `disconnect_consumer` for many modules in one batch.
+public fun disconnect_consumers(entity: &mut Entity, module_ids: vector<u64>, clock: &Clock) {
+    grid_load::disconnect_batch<Consumer>(
+        entity,
+        module_ids,
+        std::internal::permit<Consumer>(),
+        clock,
+    );
+}
+
 /// Uninstall the `Consumer` at `module_id`, leaving the grid.
 public fun uninstall_module(
     scenario: &mut ts::Scenario,
@@ -276,6 +286,34 @@ public fun uninstall_module(
     grid_load::disconnect<Consumer>(
         &mut entity,
         module_id,
+        std::internal::permit<Consumer>(),
+        clock,
+    );
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// Uninstall every `Consumer` in `module_ids` in one batch, leaving the grid.
+public fun uninstall_modules(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    module_ids: vector<u64>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let (consumers, mut req) = entity.uninstall_batch<Consumer>(
+        module_ids,
+        std::internal::permit<Consumer>(),
+        scenario.ctx(),
+    );
+    consumers.do!(|c| { let Consumer {} = c.unwrap(std::internal::permit<Consumer>()); });
+    grid_load::disconnect_batch<Consumer>(
+        &mut entity,
+        module_ids,
         std::internal::permit<Consumer>(),
         clock,
     );
@@ -421,6 +459,38 @@ public fun set_generator(
             online,
             clock,
         ),
+    );
+}
+
+/// OWNER brings every Generator in `generator_ids` online or offline in one request.
+public fun set_generators(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    generator_ids: vector<u64>,
+    online: bool,
+    clock: &Clock,
+) {
+    as_owner!(
+        scenario,
+        entity_id,
+        OPERATE,
+        |entity, req| grid_generator::set_generators(entity, req, generator_ids, online, clock),
+    );
+}
+
+/// OWNER brings every fuel bay in `fuel_bay_ids` online or offline in one request.
+public fun set_fuel_bays(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    fuel_bay_ids: vector<u64>,
+    online: bool,
+    clock: &Clock,
+) {
+    as_owner!(
+        scenario,
+        entity_id,
+        OPERATE,
+        |entity, req| grid_fuel::set_fuel_bays(entity, req, fuel_bay_ids, online, clock),
     );
 }
 
@@ -1351,6 +1421,78 @@ public fun migrate_generator(
     });
 }
 
+/// `sender` installs Generators `generator_ids` on `entity_id` in one batch,
+/// burning `FUEL_TYPE`.
+public fun install_generators(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    generator_ids: vector<u64>,
+    max_outputs_mw: vector<u64>,
+    impulse_limits: vector<u64>,
+    onlines: vector<bool>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let n = generator_ids.length();
+    let mut req = grid_generator::install_batch(
+        &mut entity,
+        generator_ids,
+        vector::tabulate!(n, |_| option::none()),
+        vector::tabulate!(n, |_| FUEL_TYPE),
+        vector::tabulate!(n, |_| vector[]),
+        max_outputs_mw,
+        impulse_limits,
+        vector::tabulate!(n, |_| VOLATILITY_LIMIT),
+        onlines,
+        clock,
+        scenario.ctx(),
+    );
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `sender` uninstalls Generators `generator_ids` from `entity_id` in one batch.
+public fun uninstall_generators(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    generator_ids: vector<u64>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = grid_generator::uninstall_batch(
+        &mut entity,
+        generator_ids,
+        clock,
+        scenario.ctx(),
+    );
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `sender` moves Generators `generator_ids` from `from_id` to `to_id` in one batch.
+public fun migrate_generators(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    from_id: ID,
+    to_id: ID,
+    generator_ids: vector<u64>,
+    clock: &Clock,
+) {
+    migrate_with!(scenario, sender, from_id, to_id, |from, to, ctx| {
+        grid_generator::migrate_batch(from, to, generator_ids, clock, ctx)
+    });
+}
+
 /// `sender` moves fuel bay `fuel_bay_id` from `from_id` to `to_id`.
 public fun migrate_fuel(
     scenario: &mut ts::Scenario,
@@ -1362,6 +1504,68 @@ public fun migrate_fuel(
 ) {
     migrate_with!(scenario, sender, from_id, to_id, |from, to, ctx| {
         grid_fuel::migrate(from, to, fuel_bay_id, clock, ctx)
+    });
+}
+
+/// `sender` installs fuel bays `fuel_bay_ids` on `entity_id` in one batch.
+public fun install_fuel_bays(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    fuel_bay_ids: vector<u64>,
+    capacities: vector<u64>,
+    onlines: vector<bool>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let n = fuel_bay_ids.length();
+    let mut req = grid_fuel::install_batch(
+        &mut entity,
+        fuel_bay_ids,
+        vector::tabulate!(n, |_| option::none()),
+        capacities,
+        vector::tabulate!(n, |_| CONTAINMENT_RATING),
+        onlines,
+        clock,
+        scenario.ctx(),
+    );
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `sender` uninstalls fuel bays `fuel_bay_ids` from `entity_id` in one batch.
+public fun uninstall_fuel_bays(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    entity_id: ID,
+    fuel_bay_ids: vector<u64>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, sender);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    let mut req = grid_fuel::uninstall_batch(&mut entity, fuel_bay_ids, clock, scenario.ctx());
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
+/// `sender` moves fuel bays `fuel_bay_ids` from `from_id` to `to_id` in one batch.
+public fun migrate_fuel_bays(
+    scenario: &mut ts::Scenario,
+    sender: address,
+    from_id: ID,
+    to_id: ID,
+    fuel_bay_ids: vector<u64>,
+    clock: &Clock,
+) {
+    migrate_with!(scenario, sender, from_id, to_id, |from, to, ctx| {
+        grid_fuel::migrate_batch(from, to, fuel_bay_ids, clock, ctx)
     });
 }
 

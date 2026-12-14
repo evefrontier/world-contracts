@@ -749,6 +749,23 @@ public fun generator_burning_type(entity: &Entity, generator_id: u64, clock: &Cl
     burning_type(&pools_of(&bays), state)
 }
 
+/// `generator_burning_type` for many Generators, projecting the grid once:
+/// entry `i` is Generator `generator_ids[i]`'s type.
+public fun generator_burning_types(
+    entity: &Entity,
+    generator_ids: vector<u64>,
+    clock: &Clock,
+): vector<Option<u64>> {
+    let grid = power_grid(entity);
+    generator_ids.do_ref!(|id| assert!(grid.generators.contains(id), EGeneratorNotConnected));
+    let (bays, _, _, _) = grid.project(clock.timestamp_ms());
+    let pools = pools_of(&bays);
+    generator_ids.map_ref!(|id| {
+        let state = &grid.generators[id];
+        if (state.online) burning_type(&pools, state) else option::none()
+    })
+}
+
 /// A connected module's live draw now.
 public fun module_draw(entity: &Entity, module_id: u64, clock: &Clock): u64 {
     let grid = power_grid(entity);

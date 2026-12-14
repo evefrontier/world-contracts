@@ -757,6 +757,66 @@ fun burning_type(scenario: &mut ts::Scenario, entity_id: ID, clock: &Clock): Opt
     burning
 }
 
+/// Burning types of Generators 0 and 1, one call each and in one batch.
+fun burning_types(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    clock: &Clock,
+): (vector<Option<u64>>, vector<Option<u64>>) {
+    ts::next_tx(scenario, owner());
+    let entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let ids = vector[generator_id(0), generator_id(1)];
+    let singles = ids.map_ref!(|id| power_grid::generator_burning_type(&entity, *id, clock));
+    let batch = power_grid::generator_burning_types(&entity, ids, clock);
+    ts::return_shared(entity);
+    (singles, batch)
+}
+
+/// The batch view matches one call per Generator, offline ones included, as fuel runs out.
+#[test]
+fun generator_burning_types_match_singles() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = emergency_on_other(&mut scenario, 1, &clock);
+    install_generator(
+        &mut scenario,
+        entity_id,
+        generator_id(1),
+        fuel_type(),
+        vector[],
+        OUTPUT,
+        IMPULSE_LIMIT,
+        volatility_limit(),
+        &clock,
+    );
+
+    let (singles, batch) = burning_types(&mut scenario, entity_id, &clock);
+    assert!(batch == singles);
+    assert!(batch == vector[option::some(OTHER_TYPE), option::none()]);
+
+    clock.set_for_testing(10_000);
+    let (singles, batch) = burning_types(&mut scenario, entity_id, &clock);
+    assert!(batch == singles);
+    assert!(batch == vector[option::some(fuel_type()), option::none()]);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = power_grid::EGeneratorNotConnected)]
+fun generator_burning_types_unknown_aborts() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = emergency_on_other(&mut scenario, 1, &clock);
+    ts::next_tx(&mut scenario, owner());
+    let entity = ts::take_shared_by_id<Entity>(&scenario, entity_id);
+    power_grid::generator_burning_types(&entity, vector[generator_id(0), generator_id(9)], &clock);
+
+    abort
+}
+
 /// Its 1-unit preferred pool runs dry at 4.5 s. It falls back to the next
 /// listed type, the full default pool, so power holds; the preference stays.
 #[test]

@@ -155,17 +155,28 @@ public fun connect_many<Module: store>(
 public fun disconnect<Module: store>(
     entity: &mut Entity,
     module_id: u64,
+    permit: Permit<Module>,
+    clock: &Clock,
+) {
+    disconnect_batch(entity, vector[module_id], permit, clock);
+}
+
+/// `disconnect` for many uninstalled modules of type `Module`: the grid settles
+/// and regrants once. Called from the module package's own batch uninstall.
+public fun disconnect_batch<Module: store>(
+    entity: &mut Entity,
+    module_ids: vector<u64>,
     _: Permit<Module>,
     clock: &Clock,
 ) {
-    assert!(!entity.has_component(module_id), EModuleStillInstalled);
+    assert!(!module_ids.is_empty(), ENoModules);
+    module_ids.do_ref!(|id| assert!(!entity.has_component(*id), EModuleStillInstalled));
     let entity_id = entity.id();
     let grid = power_grid::grid_mut(entity);
-    grid.assert_module_connected(module_id);
     grid.settle(clock);
-    grid.disconnect_module(module_id);
+    let _ = grid.disconnect_modules(&module_ids);
     grid.regrant(entity_id);
-    event::emit(ModuleDisconnected { entity_id, module_id });
+    module_ids.do!(|module_id| event::emit(ModuleDisconnected { entity_id, module_id }));
 }
 
 /// Move a module's grid connection from `from` to `to`, keeping its spec and

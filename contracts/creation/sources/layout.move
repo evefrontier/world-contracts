@@ -42,6 +42,10 @@ const EModuleNotInSection: vector<u8> = b"Module does not belong to this section
 const EModulesInstalled: vector<u8> = b"Section still has modules installed on this Creation";
 #[error(code = 10)]
 const ELastSection: vector<u8> = b"Cannot remove a Creation's last section";
+#[error(code = 11)]
+const ENoModules: vector<u8> = b"No modules given";
+#[error(code = 12)]
+const EModuleLengthMismatch: vector<u8> = b"Section ids and module ids differ in length";
 
 // === Constants ===
 
@@ -180,21 +184,51 @@ public fun uninstall(entity: &mut Entity, ctx: &mut TxContext): Request {
 /// Add an installed module to `section_id`. The module must not already belong
 /// to a section. Edit handler, admin-gated.
 public fun add_module(entity: &mut Entity, req: &mut Request, section_id: u64, module_id: u64) {
-    assert_installed(entity, &vector[vector[module_id]]);
+    add_modules(entity, req, vector[section_id], vector[module_id]);
+}
+
+/// `add_module` for many modules under one edit: module `module_ids[i]` joins
+/// `section_ids[i]`. Edit handler, admin-gated.
+public fun add_modules(
+    entity: &mut Entity,
+    req: &mut Request,
+    section_ids: vector<u64>,
+    module_ids: vector<u64>,
+) {
+    assert_pairs(&section_ids, &module_ids);
+    assert_installed(entity, &vector[module_ids]);
     let entity_id = entity.id();
     let layout = edit_mut(entity, req);
-    assert!(layout.sections.contains(section_id), ESectionMissing);
-    layout.insert_module(section_id, module_id);
-    event::emit(ModuleAdded { entity_id, section_id, module_id });
+    module_ids.length().do!(|i| {
+        let (section_id, module_id) = (section_ids[i], module_ids[i]);
+        assert!(layout.sections.contains(section_id), ESectionMissing);
+        layout.insert_module(section_id, module_id);
+        event::emit(ModuleAdded { entity_id, section_id, module_id });
+    });
 }
 
 /// Remove `module_id` from `section_id`. The module stays installed. Edit handler, admin-gated.
 public fun remove_module(entity: &mut Entity, req: &mut Request, section_id: u64, module_id: u64) {
+    remove_modules(entity, req, vector[section_id], vector[module_id]);
+}
+
+/// `remove_module` for many modules under one edit: module `module_ids[i]`
+/// leaves `section_ids[i]`. Edit handler, admin-gated.
+public fun remove_modules(
+    entity: &mut Entity,
+    req: &mut Request,
+    section_ids: vector<u64>,
+    module_ids: vector<u64>,
+) {
+    assert_pairs(&section_ids, &module_ids);
     let entity_id = entity.id();
     let layout = edit_mut(entity, req);
-    assert!(layout.sections.contains(section_id), ESectionMissing);
-    assert!(layout.sections[section_id].module_ids.contains(&module_id), EModuleNotInSection);
-    layout.unlist(entity_id, module_id);
+    module_ids.length().do!(|i| {
+        let (section_id, module_id) = (section_ids[i], module_ids[i]);
+        assert!(layout.sections.contains(section_id), ESectionMissing);
+        assert!(layout.sections[section_id].module_ids.contains(&module_id), EModuleNotInSection);
+        layout.unlist(entity_id, module_id);
+    });
 }
 
 /// Move `module_id` from `from_section_id` to `to_section_id`. The module stays
@@ -206,16 +240,41 @@ public fun migrate_module_section(
     to_section_id: u64,
     module_id: u64,
 ) {
+    migrate_module_sections(
+        entity,
+        req,
+        vector[from_section_id],
+        vector[to_section_id],
+        vector[module_id],
+    );
+}
+
+/// `migrate_module_section` for many modules under one edit: module
+/// `module_ids[i]` moves from `from_section_ids[i]` to `to_section_ids[i]`.
+/// Edit handler, admin-gated.
+public fun migrate_module_sections(
+    entity: &mut Entity,
+    req: &mut Request,
+    from_section_ids: vector<u64>,
+    to_section_ids: vector<u64>,
+    module_ids: vector<u64>,
+) {
+    assert_pairs(&from_section_ids, &module_ids);
+    assert!(to_section_ids.length() == module_ids.length(), EModuleLengthMismatch);
     let entity_id = entity.id();
     let layout = edit_mut(entity, req);
-    assert!(layout.sections.contains(from_section_id), ESectionMissing);
-    assert!(layout.sections.contains(to_section_id), ESectionMissing);
-    let from = &mut layout.sections[from_section_id];
-    assert!(from.module_ids.contains(&module_id), EModuleNotInSection);
-    from.module_ids.remove(&module_id);
-    layout.sections[to_section_id].module_ids.insert(module_id);
-    *&mut layout.module_to_section[module_id] = to_section_id;
-    event::emit(ModuleSectionMigrated { entity_id, from_section_id, to_section_id, module_id });
+    module_ids.length().do!(|i| {
+        let (from_section_id, to_section_id) = (from_section_ids[i], to_section_ids[i]);
+        let module_id = module_ids[i];
+        assert!(layout.sections.contains(from_section_id), ESectionMissing);
+        assert!(layout.sections.contains(to_section_id), ESectionMissing);
+        let from = &mut layout.sections[from_section_id];
+        assert!(from.module_ids.contains(&module_id), EModuleNotInSection);
+        from.module_ids.remove(&module_id);
+        layout.sections[to_section_id].module_ids.insert(module_id);
+        *&mut layout.module_to_section[module_id] = to_section_id;
+        event::emit(ModuleSectionMigrated { entity_id, from_section_id, to_section_id, module_id });
+    });
 }
 
 /// Build the edit requirement targeting the Layout slot.
@@ -287,6 +346,11 @@ fun unlist(layout: &mut Layout, entity_id: ID, module_id: u64) {
     let section_id = layout.module_to_section.remove(module_id);
     layout.sections[section_id].module_ids.remove(&module_id);
     event::emit(ModuleRemoved { entity_id, section_id, module_id });
+}
+
+fun assert_pairs(section_ids: &vector<u64>, module_ids: &vector<u64>) {
+    assert!(!module_ids.is_empty(), ENoModules);
+    assert!(section_ids.length() == module_ids.length(), EModuleLengthMismatch);
 }
 
 /// Abort unless every listed module is a component installed on the Creation.
