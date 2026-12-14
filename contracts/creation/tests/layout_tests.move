@@ -654,3 +654,178 @@ fun uninstall_by_non_admin_aborts() {
 
     abort
 }
+
+// === batch edits ===
+
+/// One edit adds, then removes, several modules across sections.
+#[test]
+fun add_and_remove_modules() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    deploy(&mut scenario);
+
+    admin_edit!(
+        &mut scenario,
+        ADMIN,
+        |e, req| layout::add_modules(e, req, vector[20, 10], vector[4, 5]),
+    );
+    ts::next_tx(&mut scenario, ADMIN);
+    {
+        let e = ts::take_shared<Entity>(&scenario);
+        assert!(layout::section_modules(&e, 20) == vector[3, 4]);
+        assert!(layout::section_modules(&e, 10) == vector[1, 2, 5]);
+        ts::return_shared(e);
+    };
+
+    admin_edit!(
+        &mut scenario,
+        ADMIN,
+        |e, req| layout::remove_modules(e, req, vector[10, 20, 10], vector[1, 3, 5]),
+    );
+    assert!(event::events_by_type<ModuleRemoved>().length() == 3);
+    ts::next_tx(&mut scenario, ADMIN);
+    {
+        let e = ts::take_shared<Entity>(&scenario);
+        assert!(layout::section_modules(&e, 10) == vector[2]);
+        assert!(layout::section_modules(&e, 20) == vector[4]);
+        assert!(layout::section_of(&e, 1).is_none() && layout::section_of(&e, 5).is_none());
+        ts::return_shared(e);
+    };
+
+    scenario.end();
+}
+
+/// One edit moves modules both ways between sections.
+#[test]
+fun migrate_module_sections_both_ways() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    deploy(&mut scenario);
+
+    admin_edit!(
+        &mut scenario,
+        ADMIN,
+        |e, req| layout::migrate_module_sections(
+            e,
+            req,
+            vector[10, 20],
+            vector[20, 10],
+            vector[1, 3],
+        ),
+    );
+
+    ts::next_tx(&mut scenario, ADMIN);
+    {
+        let e = ts::take_shared<Entity>(&scenario);
+        assert!(layout::section_modules(&e, 10) == vector[2, 3]);
+        assert!(layout::section_modules(&e, 20) == vector[1]);
+        assert!(layout::section_of(&e, 1) == option::some(20));
+        assert!(layout::section_of(&e, 3) == option::some(10));
+        ts::return_shared(e);
+    };
+
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = layout::ENoModules)]
+fun add_modules_empty_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    deploy(&mut scenario);
+
+    admin_edit!(&mut scenario, ADMIN, |e, req| layout::add_modules(e, req, vector[], vector[]));
+
+    abort
+}
+
+#[test, expected_failure(abort_code = layout::EModuleLengthMismatch)]
+fun add_modules_length_mismatch_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    deploy(&mut scenario);
+
+    admin_edit!(
+        &mut scenario,
+        ADMIN,
+        |e, req| layout::add_modules(e, req, vector[20], vector[4, 5]),
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = layout::EModuleAssigned)]
+fun add_modules_duplicate_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    deploy(&mut scenario);
+
+    admin_edit!(
+        &mut scenario,
+        ADMIN,
+        |e, req| layout::add_modules(e, req, vector[20, 10], vector[4, 4]),
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = layout::EModuleNotInSection)]
+fun remove_modules_wrong_section_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    deploy(&mut scenario);
+
+    admin_edit!(
+        &mut scenario,
+        ADMIN,
+        |e, req| layout::remove_modules(e, req, vector[10, 10], vector[1, 3]),
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = layout::EModuleLengthMismatch)]
+fun migrate_module_sections_length_mismatch_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    deploy(&mut scenario);
+
+    admin_edit!(
+        &mut scenario,
+        ADMIN,
+        |e, req| layout::migrate_module_sections(e, req, vector[10, 10], vector[20], vector[1, 2]),
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = layout::ESectionMissing)]
+fun migrate_module_sections_unknown_section_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    deploy(&mut scenario);
+
+    admin_edit!(
+        &mut scenario,
+        ADMIN,
+        |e, req| layout::migrate_module_sections(
+            e,
+            req,
+            vector[10, 10],
+            vector[20, 99],
+            vector[1, 2],
+        ),
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = admin_service::EUnauthorizedAdmin)]
+fun add_modules_by_non_admin_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    deploy(&mut scenario);
+
+    admin_edit!(&mut scenario, OWNER, |e, req| layout::add_modules(e, req, vector[20], vector[4]));
+
+    abort
+}
