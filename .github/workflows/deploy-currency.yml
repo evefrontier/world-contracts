@@ -1,7 +1,7 @@
-name: Deploy Currency
+name: Deploy/Upgrade Currency
 
 # Deploy/upgrade the EVE currency package independently of world redeploys.
-# Same image-tag model as Deploy World; MVR names are @evefrontier/currency[-env].
+# Same image-tag model as Deploy/Upgrade World; MVR names are @evefrontier/currency[-env].
 
 on:
   workflow_dispatch:

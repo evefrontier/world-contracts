@@ -1,4 +1,4 @@
-name: Deploy World
+name: Deploy/Upgrade World
 
 # Deploy/upgrade an already-built, tagged image to one environment.
 # workflow picks an image tag and ships exactly that artifact to a chosen env.
