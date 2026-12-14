@@ -15,6 +15,7 @@ use power::{
         kg,
         migrate_fuel_bays,
         owner,
+        set_fuel_bays,
         settled_fuel,
         setup_empty_grid,
         setup_empty_grid_in_tenant,
@@ -300,6 +301,58 @@ fun migrate_batch_by_non_admin_aborts() {
     let from = stocked(&mut scenario, &clock);
     let to = setup_empty_grid(&mut scenario, 2, &clock);
     migrate_fuel_bays(&mut scenario, owner(), from, to, vector[fuel_bay_id()], &clock);
+
+    abort
+}
+
+// === set_fuel_bays ===
+
+/// Switching a batch moves exactly those bays' fuel in and out of the pool.
+#[test]
+fun set_fuel_bays_switches_each() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = stocked(&mut scenario, &clock);
+    let ids = vector[BAY_2, fuel_bay_id()];
+
+    set_fuel_bays(&mut scenario, entity_id, vector[BAY_2], true, &clock);
+    set_fuel_bays(&mut scenario, entity_id, ids, false, &clock);
+    assert!(settled_fuel(&mut scenario, entity_id) == 0);
+    bay_states(&mut scenario, entity_id, ids).do!(|s| assert!(!s.bay_online()));
+
+    set_fuel_bays(&mut scenario, entity_id, ids, true, &clock);
+    assert!(settled_fuel(&mut scenario, entity_id) == starting_fuel());
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = grid_fuel::ENoFuelBays)]
+fun set_fuel_bays_empty_aborts() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = stocked(&mut scenario, &clock);
+    set_fuel_bays(&mut scenario, entity_id, vector[], true, &clock);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = grid_fuel::EFuelBayAlreadyOffline)]
+fun set_fuel_bays_already_offline_aborts() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = stocked(&mut scenario, &clock);
+    set_fuel_bays(&mut scenario, entity_id, vector[fuel_bay_id(), BAY_2], false, &clock);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = grid_fuel::EFuelBayNotConnected)]
+fun set_fuel_bays_unknown_aborts() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = stocked(&mut scenario, &clock);
+    set_fuel_bays(&mut scenario, entity_id, vector[BAY_2, BAY_3], true, &clock);
 
     abort
 }

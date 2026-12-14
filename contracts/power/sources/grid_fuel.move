@@ -495,6 +495,37 @@ public fun set_fuel_bay(
     req.enqueue(frame);
 }
 
+/// `set_fuel_bay` for many bays, all switched to `online`, with the same action
+/// and permission. The grid settles and regrants once for the batch. Aborts if
+/// any bay is already in that state.
+public fun set_fuel_bays(
+    entity: &mut Entity,
+    req: &mut Request,
+    fuel_bay_ids: vector<u64>,
+    online: bool,
+    clock: &Clock,
+) {
+    assert!(!fuel_bay_ids.is_empty(), ENoFuelBays);
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::operate_grid_permit(),
+    );
+    grid.settle(clock);
+    fuel_bay_ids.do_ref!(|id| {
+        assert!(power_grid::bays(grid).contains(id), EFuelBayNotConnected);
+        let already_online = grid.bay_state(*id).bay_online();
+        if (online) assert!(!already_online, EFuelBayAlreadyOnline)
+        else assert!(already_online, EFuelBayAlreadyOffline);
+        grid.set_bay_online(*id, online);
+    });
+    grid.regrant(entity_id);
+    fuel_bay_ids.do!(|fuel_bay_id| event::emit(FuelBayToggled { entity_id, fuel_bay_id, online }));
+    frame.require(access::requirement<OperateFuelBay>());
+    req.enqueue(frame);
+}
+
 // TODO: an `Item` to fuel path once inventory can connect to the fuel bay.
 /// Load `amount` of a fuel variant into one bay and blend its stats by weighted
 /// average, if it meets the owner's `FuelRequirement`. An empty bay takes any

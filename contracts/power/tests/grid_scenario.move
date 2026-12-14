@@ -462,6 +462,38 @@ public fun set_generator(
     );
 }
 
+/// OWNER brings every Generator in `generator_ids` online or offline in one request.
+public fun set_generators(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    generator_ids: vector<u64>,
+    online: bool,
+    clock: &Clock,
+) {
+    as_owner!(
+        scenario,
+        entity_id,
+        OPERATE,
+        |entity, req| grid_generator::set_generators(entity, req, generator_ids, online, clock),
+    );
+}
+
+/// OWNER brings every fuel bay in `fuel_bay_ids` online or offline in one request.
+public fun set_fuel_bays(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    fuel_bay_ids: vector<u64>,
+    online: bool,
+    clock: &Clock,
+) {
+    as_owner!(
+        scenario,
+        entity_id,
+        OPERATE,
+        |entity, req| grid_fuel::set_fuel_bays(entity, req, fuel_bay_ids, online, clock),
+    );
+}
+
 /// ADMIN installs Generator `generator_id`, offline.
 public fun install_generator(
     scenario: &mut ts::Scenario,

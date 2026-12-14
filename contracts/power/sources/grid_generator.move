@@ -349,6 +349,40 @@ public fun set_generator(
     req.enqueue(frame);
 }
 
+/// `set_generator` for many Generators, all switched to `online`, with the same
+/// action and permission. The grid settles and regrants once for the batch.
+/// Aborts if any Generator is already in that state.
+public fun set_generators(
+    entity: &mut Entity,
+    req: &mut Request,
+    generator_ids: vector<u64>,
+    online: bool,
+    clock: &Clock,
+) {
+    assert!(!generator_ids.is_empty(), ENoGenerators);
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::operate_grid_permit(),
+    );
+    grid.settle(clock);
+    generator_ids.do_ref!(|id| {
+        let generators = power_grid::generators(grid);
+        assert!(generators.contains(id), EGeneratorNotConnected);
+        let already_online = generators.get(id).online();
+        if (online) assert!(!already_online, EGeneratorAlreadyOnline)
+        else assert!(already_online, EGeneratorAlreadyOffline);
+        grid.set_generator_online(*id, online);
+    });
+    grid.regrant(entity_id);
+    generator_ids.do!(
+        |generator_id| event::emit(GeneratorToggled { entity_id, generator_id, online }),
+    );
+    frame.require(access::requirement<OperateGenerator>());
+    req.enqueue(frame);
+}
+
 /// Set an offline Generator's preferred fuel to `fuel_type`, one of its
 /// selectable types: it burns that while its pool has fuel, then falls back in
 /// list order.

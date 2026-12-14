@@ -12,6 +12,7 @@ use power::{
         migrate_generators,
         owner,
         power_up,
+        set_generators,
         setup_empty_grid,
         setup_empty_grid_in_tenant,
         setup_entity,
@@ -367,6 +368,79 @@ fun migrate_batch_by_non_admin_aborts() {
     let from = powered(&mut scenario, &clock);
     let to = setup_empty_grid(&mut scenario, 2, &clock);
     migrate_generators(&mut scenario, owner(), from, to, ids(1), &clock);
+
+    abort
+}
+
+// === set_generators ===
+
+/// Switching a batch moves exactly those Generators' output in and out of capacity.
+#[test]
+fun set_generators_switches_each() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    let switched = vector[generator_id(2), generator_id(0)];
+
+    set_generators(&mut scenario, entity_id, switched, false, &clock);
+    assert!(capacity(&mut scenario, entity_id) == OUTPUTS[1]);
+    states(&mut scenario, entity_id, switched).do!(|s| assert!(!s.online()));
+
+    set_generators(&mut scenario, entity_id, switched, true, &clock);
+    assert!(capacity(&mut scenario, entity_id) == OUTPUTS[0] + OUTPUTS[1] + OUTPUTS[2]);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = grid_generator::ENoGenerators)]
+fun set_generators_empty_aborts() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    set_generators(&mut scenario, entity_id, vector[], false, &clock);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = grid_generator::EGeneratorAlreadyOnline)]
+fun set_generators_already_online_aborts() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    set_generators(&mut scenario, entity_id, ids(2), true, &clock);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = grid_generator::EGeneratorAlreadyOffline)]
+fun set_generators_duplicate_id_aborts() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    set_generators(
+        &mut scenario,
+        entity_id,
+        vector[generator_id(0), generator_id(0)],
+        false,
+        &clock,
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = grid_generator::EGeneratorNotConnected)]
+fun set_generators_unknown_aborts() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    set_generators(
+        &mut scenario,
+        entity_id,
+        vector[generator_id(0), generator_id(9)],
+        false,
+        &clock,
+    );
 
     abort
 }
