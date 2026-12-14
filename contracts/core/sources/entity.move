@@ -4,7 +4,7 @@
 /// On-chain object IDs are derived from `ObjectRegistry` using a tenant-scoped game
 /// identifier (`id + tenant`), so each in-game ID maps to exactly one entity.
 ///
-/// Lifecycle operations (`install`, `uninstall`, `enable_action`, `enable_admin_action`,
+/// Lifecycle operations (`install`, `install_batch`, `uninstall`, `uninstall_batch`, `enable_action`, `enable_admin_action`,
 /// `disable_action`, `disable_admin_action`, `interact`, `request_delete`) lock the entity and
 /// return a `Request` the transaction must satisfy. `complete_request` unlocks;
 /// `delete` consumes the object and a `DeleteTicket` minted only by `request_delete`.
@@ -68,6 +68,10 @@ const ESelfDock: vector<u8> = b"Entity cannot be docked to itself";
 #[error(code = 17)]
 const EReservedRequirement: vector<u8> =
     b"Owner actions cannot hold access or manifest requirements";
+#[error(code = 18)]
+const ENoComponents: vector<u8> = b"Batch has no components";
+#[error(code = 19)]
+const ELengthMismatch: vector<u8> = b"Batch vectors differ in length";
 
 // === Constants ===
 
@@ -278,6 +282,66 @@ public fun uninstall<T: store>(
         vector[admin_service::admin_requirement()],
     );
     (c, req)
+}
+
+/// Install several components of type `T` under one lock and one admin `Request`.
+public fun install_batch<T: store>(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    names: vector<Option<String>>,
+    mut inners: vector<T>,
+    version: u64,
+    _: Permit<T>,
+    _ctx: &mut TxContext,
+): Request {
+    assert!(entity.version == VERSION, EWrongVersion);
+    let count = component_ids.length();
+    assert!(count > 0, ENoComponents);
+    assert!(names.length() == count && inners.length() == count, ELengthMismatch);
+
+    inners.reverse();
+    count.do!(|i| {
+        let component_id = component_ids[i];
+        assert!(!df::exists(&entity.id, ComponentKey(component_id)), EComponentExists);
+        df::add(
+            &mut entity.id,
+            ComponentKey(component_id),
+            component::new(names[i], inners.pop_back(), version),
+        );
+        entity.component_ids.insert(component_id);
+    });
+    inners.destroy_empty();
+    entity.lock();
+    request::new(
+        option::some(entity.id.to_inner()),
+        vector[admin_service::admin_requirement()],
+    )
+}
+
+/// Remove several components of type `T` under one lock and one admin `Request`.
+/// Components return in input order.
+public fun uninstall_batch<T: store>(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    _: Permit<T>,
+    _ctx: &mut TxContext,
+): (vector<Component<T>>, Request) {
+    assert!(entity.version == VERSION, EWrongVersion);
+    assert!(!component_ids.is_empty(), ENoComponents);
+
+    let mut components = vector[];
+    component_ids.do_ref!(|component_id| {
+        let key = ComponentKey(*component_id);
+        assert!(df::exists_with_type<_, Component<T>>(&entity.id, key), EComponentMissing);
+        components.push_back(df::remove(&mut entity.id, key));
+        entity.component_ids.remove(component_id);
+    });
+    entity.lock();
+    let req = request::new(
+        option::some(entity.id.to_inner()),
+        vector[admin_service::admin_requirement()],
+    );
+    (components, req)
 }
 
 /// Expose a programmable `action` under `name`. Owner-gated: the entity's owner

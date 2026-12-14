@@ -1326,3 +1326,203 @@ fun undock_pair_not_docked_aborts() {
 
     abort
 }
+
+// === Batch install / uninstall ===
+
+fun batch_ids(): vector<u64> { vector[0xC0, 0xC1, 0xC2] }
+
+fun install_counters(e: &mut entity::Entity, acl: &admin_service::AdminACL, ctx: &mut TxContext) {
+    let mut req = e.install_batch(
+        batch_ids(),
+        vector[option::some(counter_name()), option::none(), option::none()],
+        vector[Counter { value: 0 }, Counter { value: 1 }, Counter { value: 2 }],
+        1,
+        internal::permit<Counter>(),
+        ctx,
+    );
+    admin_service::verify_admin(&mut req, acl, ctx);
+    e.complete_request(req);
+}
+
+#[test]
+fun install_batch_adds_all_under_one_request() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let mut registry = take_registry(&scenario);
+    let acl = take_acl(&scenario);
+    let mut e = claim(&mut registry, &acl, 1, scenario.ctx());
+    install_counters(&mut e, &acl, scenario.ctx());
+
+    assert!(e.component_ids() == batch_ids());
+    batch_ids().do!(|id| assert!(e.has_component_with_type<Counter>(id)));
+
+    entity::share(e);
+    ts::return_shared(acl);
+    ts::return_shared(registry);
+    scenario.end();
+}
+
+#[test]
+fun uninstall_batch_returns_components_in_input_order() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let mut registry = take_registry(&scenario);
+    let acl = take_acl(&scenario);
+    let mut e = claim(&mut registry, &acl, 1, scenario.ctx());
+    let ctx = scenario.ctx();
+    install_counters(&mut e, &acl, ctx);
+
+    let (mut cs, mut req) = e.uninstall_batch<Counter>(
+        vector[0xC2, 0xC0],
+        internal::permit<Counter>(),
+        ctx,
+    );
+    admin_service::verify_admin(&mut req, &acl, ctx);
+    e.complete_request(req);
+
+    assert!(e.component_ids() == vector[0xC1]);
+    let Counter { value: v0 } = cs.remove(0).unwrap(internal::permit<Counter>());
+    let Counter { value: v2 } = cs.remove(0).unwrap(internal::permit<Counter>());
+    cs.destroy_empty();
+    assert!(v0 == 2 && v2 == 0);
+
+    entity::share(e);
+    ts::return_shared(acl);
+    ts::return_shared(registry);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = entity::ENoComponents)]
+fun install_batch_empty_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let mut registry = take_registry(&scenario);
+    let acl = take_acl(&scenario);
+    let mut e = claim(&mut registry, &acl, 1, scenario.ctx());
+    let _req = e.install_batch<Counter>(
+        vector[],
+        vector[],
+        vector[],
+        1,
+        internal::permit<Counter>(),
+        scenario.ctx(),
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = entity::ELengthMismatch)]
+fun install_batch_length_mismatch_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let mut registry = take_registry(&scenario);
+    let acl = take_acl(&scenario);
+    let mut e = claim(&mut registry, &acl, 1, scenario.ctx());
+    let _req = e.install_batch(
+        vector[0xC0, 0xC1],
+        vector[option::none(), option::none()],
+        vector[Counter { value: 0 }],
+        1,
+        internal::permit<Counter>(),
+        scenario.ctx(),
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = entity::EComponentExists)]
+fun install_batch_duplicate_id_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let mut registry = take_registry(&scenario);
+    let acl = take_acl(&scenario);
+    let mut e = claim(&mut registry, &acl, 1, scenario.ctx());
+    let _req = e.install_batch(
+        vector[0xC0, 0xC0],
+        vector[option::none(), option::none()],
+        vector[Counter { value: 0 }, Counter { value: 1 }],
+        1,
+        internal::permit<Counter>(),
+        scenario.ctx(),
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = entity::ENoComponents)]
+fun uninstall_batch_empty_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let mut registry = take_registry(&scenario);
+    let acl = take_acl(&scenario);
+    let mut e = claim(&mut registry, &acl, 1, scenario.ctx());
+    let (_cs, _req) = e.uninstall_batch<Counter>(
+        vector[],
+        internal::permit<Counter>(),
+        scenario.ctx(),
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = entity::EComponentMissing)]
+fun uninstall_batch_duplicate_id_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let mut registry = take_registry(&scenario);
+    let acl = take_acl(&scenario);
+    let mut e = claim(&mut registry, &acl, 1, scenario.ctx());
+    let ctx = scenario.ctx();
+    install_counters(&mut e, &acl, ctx);
+    let (_cs, _req) = e.uninstall_batch<Counter>(
+        vector[0xC0, 0xC0],
+        internal::permit<Counter>(),
+        ctx,
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = sui::dynamic_field::EFieldAlreadyExists)]
+fun install_batch_while_locked_aborts() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let mut registry = take_registry(&scenario);
+    let acl = take_acl(&scenario);
+    let mut e = claim(&mut registry, &acl, 1, scenario.ctx());
+    let ctx = scenario.ctx();
+    let _r1 = e.install_batch(
+        vector[0xC0],
+        vector[option::none()],
+        vector[Counter { value: 0 }],
+        1,
+        internal::permit<Counter>(),
+        ctx,
+    );
+    let _r2 = e.install_batch(
+        vector[0xC1],
+        vector[option::none()],
+        vector[Counter { value: 1 }],
+        1,
+        internal::permit<Counter>(),
+        ctx,
+    );
+
+    abort
+}
