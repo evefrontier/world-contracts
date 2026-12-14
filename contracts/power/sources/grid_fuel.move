@@ -175,14 +175,13 @@ public fun install(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    connect(
+    install_batch(
         entity,
-        component_id,
-        name,
-        capacity,
-        containment_rating,
-        option::none(),
-        online,
+        vector[component_id],
+        vector[name],
+        vector[capacity],
+        vector[containment_rating],
+        vector[online],
         clock,
         ctx,
     )
@@ -202,14 +201,14 @@ public fun install_with_fuel(
     ctx: &mut TxContext,
 ): Request {
     let fuel = unpack_for(entity, fuel_bay_id, load);
-    connect(
+    connect_batch(
         entity,
-        fuel_bay_id,
-        name,
-        capacity,
-        containment_rating,
-        option::some(fuel),
-        online,
+        vector[fuel_bay_id],
+        vector[name],
+        vector[capacity],
+        vector[containment_rating],
+        vector[option::some(fuel)],
+        vector[online],
         clock,
         ctx,
     )
@@ -224,9 +223,7 @@ public fun uninstall(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    let (req, fuel) = detach(entity, fuel_bay_id, clock, ctx);
-    power_grid::grid_mut(entity).stash_fuel(fuel_bay_id, fuel);
-    req
+    uninstall_batch(entity, vector[fuel_bay_id], clock, ctx)
 }
 
 /// Move fuel bay `fuel_bay_id` from `from` to `to` with its exact fuel, keeping
@@ -239,23 +236,7 @@ public fun migrate(
     clock: &Clock,
     ctx: &mut TxContext,
 ): (Request, Request) {
-    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    let state = power_grid::fuel_bay_state(from, fuel_bay_id);
-    let name = fuel_bay::name(from, fuel_bay_id);
-    // The fuel goes straight across: it is never stashed on `from`.
-    let (from_req, fuel) = detach(from, fuel_bay_id, clock, ctx);
-    let to_req = connect(
-        to,
-        fuel_bay_id,
-        name,
-        state.capacity(),
-        state.containment_rating(),
-        option::some(fuel),
-        state.bay_online(),
-        clock,
-        ctx,
-    );
-    (from_req, to_req)
+    migrate_batch(from, to, vector[fuel_bay_id], clock, ctx)
 }
 
 /// `install` for many fuel bays under one lock and one admin request: entry `i`
@@ -477,22 +458,7 @@ public fun set_fuel_bay(
     online: bool,
     clock: &Clock,
 ) {
-    let entity_id = entity.id();
-    let (_requirement, mut frame, grid) = power_grid::take_grid(
-        entity,
-        req,
-        power_grid::operate_grid_permit(),
-    );
-    assert!(power_grid::bays(grid).contains(&fuel_bay_id), EFuelBayNotConnected);
-    grid.settle(clock);
-    let already_online = grid.bay_state(fuel_bay_id).bay_online();
-    if (online) assert!(!already_online, EFuelBayAlreadyOnline)
-    else assert!(already_online, EFuelBayAlreadyOffline);
-    grid.set_bay_online(fuel_bay_id, online);
-    event::emit(FuelBayToggled { entity_id, fuel_bay_id, online });
-    grid.regrant(entity_id);
-    frame.require(access::requirement<OperateFuelBay>());
-    req.enqueue(frame);
+    set_fuel_bays(entity, req, vector[fuel_bay_id], online, clock);
 }
 
 /// `set_fuel_bay` for many bays, all switched to `online`, with the same action
@@ -674,38 +640,7 @@ fun unpack_for(entity: &Entity, fuel_bay_id: u64, load: FuelLoad): Fuel {
     fuel
 }
 
-/// Install the bay component and connect it to the grid, `online` or offline, holding
-/// `moved` fuel if given, else this grid's stash for it, else nothing.
-fun connect(
-    entity: &mut Entity,
-    fuel_bay_id: u64,
-    name: Option<String>,
-    capacity: u64,
-    containment_rating: u64,
-    moved: Option<Fuel>,
-    online: bool,
-    clock: &Clock,
-    ctx: &mut TxContext,
-): Request {
-    let entity_id = entity.id();
-    let req = fuel_bay::install(entity, fuel_bay_id, name, ctx);
-    let grid = power_grid::grid_mut(entity);
-    let stash = grid.take_stash(fuel_bay_id);
-    assert!(moved.is_none() || stash.is_none(), EStashExists);
-    assert_room_for_bay(grid);
-    let restored = if (moved.is_some()) moved else stash;
-    let fuel = restored.destroy_or!(power_grid::empty_fuel());
-    assert_fits(capacity, &fuel);
-    grid.settle(clock);
-    grid.connect_fuel_bay(fuel_bay_id, capacity, containment_rating, fuel);
-    if (online) grid.set_bay_online(fuel_bay_id, true);
-    grid.regrant(entity_id);
-    event::emit(FuelBayAttached { entity_id, fuel_bay_id, capacity, containment_rating });
-    if (online) event::emit(FuelBayToggled { entity_id, fuel_bay_id, online });
-    req
-}
-
-/// `connect` for many bays: one admin request, one settle and one regrant.
+/// Install bays and connect them to the grid: one admin request, one settle and one regrant.
 /// `moved[i]` is bay `i`'s fuel if given, else this grid's stash for it, else nothing.
 fun connect_batch(
     entity: &mut Entity,
@@ -747,26 +682,7 @@ fun connect_batch(
     req
 }
 
-/// Uninstall the bay component and disconnect it from the grid, returning its
-/// fuel. The caller stashes the fuel or moves it on.
-fun detach(
-    entity: &mut Entity,
-    fuel_bay_id: u64,
-    clock: &Clock,
-    ctx: &mut TxContext,
-): (Request, Fuel) {
-    assert!(power_grid::is_fuel_bay_connected(entity, fuel_bay_id), EFuelBayNotConnected);
-    let entity_id = entity.id();
-    let req = fuel_bay::uninstall(entity, fuel_bay_id, ctx);
-    let grid = power_grid::grid_mut(entity);
-    grid.settle(clock);
-    let fuel = grid.disconnect_fuel_bay(fuel_bay_id);
-    grid.regrant(entity_id);
-    event::emit(FuelBayDetached { entity_id, fuel_bay_id });
-    (req, fuel)
-}
-
-/// `detach` for many bays: one admin request, one settle and one regrant.
+/// Uninstall bays and disconnect them from the grid: one admin request, one settle and one regrant.
 /// Returns each bay's fuel in input order.
 fun detach_batch(
     entity: &mut Entity,

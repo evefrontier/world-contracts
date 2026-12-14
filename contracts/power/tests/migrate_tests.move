@@ -336,7 +336,7 @@ fun migrate_fuel_keeps_the_bay_offline() {
     scenario.end();
 }
 
-#[test, expected_failure(abort_code = power_grid::EFuelBayNotConnected)]
+#[test, expected_failure(abort_code = grid_fuel::EFuelBayNotConnected)]
 fun migrate_unknown_fuel_bay_aborts() {
     let mut scenario = ts::begin(admin());
     let clock = clock::create_for_testing(scenario.ctx());

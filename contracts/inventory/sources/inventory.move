@@ -166,31 +166,20 @@ public fun install(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    let entity_id = entity.id();
-    let inventory = Inventory { type_id, capacity, used: 0, items: item::new_bag(ctx) };
-    let req = entity.install(
-        component_id,
-        name,
-        inventory,
-        VERSION,
-        inventory_permit(),
+    install_batch(
+        entity,
+        vector[component_id],
+        vector[type_id],
+        vector[name],
+        vector[capacity],
+        vector[power_req],
+        vector[draw_kind == power_grid::firm()],
+        vector[priority],
+        vector[line_loss],
+        vector[online],
+        clock,
         ctx,
-    );
-    let power = power_grid::module_power_spec(
-        power_req,
-        draw_kind,
-        priority,
-        line_loss,
-    );
-    grid_load::connect<Inventory>(entity, component_id, power, online, inventory_permit(), clock);
-    event::emit(InventoryInstalled {
-        entity_id,
-        component_id,
-        inventory_type_id: type_id,
-        name,
-        capacity,
-    });
-    req
+    )
 }
 
 /// `install` for many Inventories under one lock and one admin request: entry
@@ -308,33 +297,14 @@ public fun uninstall(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    assert!(entity.has_component_with_type<Inventory>(component_id), EComponentMissing);
-
-    let (inv_component, req) = entity.uninstall<Inventory>(
-        component_id,
-        inventory_permit(),
-        ctx,
-    );
-    grid_load::disconnect<Inventory>(entity, component_id, inventory_permit(), clock);
-    let entity_id = entity.id();
-    let Inventory { items, type_id: _, capacity: _, used } = inv_component.unwrap(
-        inventory_permit(),
-    );
-    let balance_count = items.balance_count();
-    event::emit(InventoryUninstalled {
-        entity_id,
-        component_id,
-        used_before: used,
-        balance_count,
-        batch_count: balance_count.div_ceil(EVENT_BATCH_SIZE),
-    });
-    item::drain_and_destroy(items, entity_id, component_id, EVENT_BATCH_SIZE);
-    req
+    uninstall_batch(entity, vector[component_id], clock, ctx)
 }
 
 /// `uninstall` for many Inventories under one lock and one admin request. The grid
 /// settles and regrants once for the batch. Each Inventory emits
 /// `InventoryUninstalled` and its `ItemsDestroyed` batches, in input order.
+/// Every item is destroyed in this one transaction, so many full Inventories can
+/// exceed the gas or object limits: keep batches small when Inventories hold items.
 public fun uninstall_batch(
     entity: &mut Entity,
     component_ids: vector<u64>,
@@ -381,11 +351,7 @@ public fun migrate(
     clock: &Clock,
     ctx: &mut TxContext,
 ): (Request, Request) {
-    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    let (from_req, to_req, migrated) = migrate_inventory(from, to, component_id, ctx);
-    grid_load::migrate<Inventory>(from, to, component_id, inventory_permit(), clock);
-    event::emit(migrated);
-    (from_req, to_req)
+    migrate_batch(from, to, vector[component_id], clock, ctx)
 }
 
 /// `migrate` for many Inventories under one request per entity, items and all.
@@ -790,36 +756,6 @@ fun enforce_batch_rule(requirement: &Requirement, keys: &vector<VariantKey>, tot
 /// Abort unless `key` is in the entity's tenant.
 fun assert_tenant(entity: &Entity, key: VariantKey) {
     assert!(key.tenant() == entity.key().tenant(), EWrongTenant);
-}
-
-/// Move the Inventory at `component_id` from `from` to `to` with its items,
-/// leaving its grid connection to the caller. Returns `from`'s request, `to`'s,
-/// and the `InventoryMigrated` event for the caller to emit after the grid move.
-fun migrate_inventory(
-    from: &mut Entity,
-    to: &mut Entity,
-    component_id: u64,
-    ctx: &mut TxContext,
-): (Request, Request, InventoryMigrated) {
-    assert!(from.has_component_with_type<Inventory>(component_id), EComponentMissing);
-    borrow_component(from, component_id);
-    let (inv_component, from_req) = from.uninstall<Inventory>(
-        component_id,
-        inventory_permit(),
-        ctx,
-    );
-    let name = inv_component.name();
-    let inventory = inv_component.unwrap(inventory_permit());
-    let migrated = InventoryMigrated {
-        from_entity_id: from.id(),
-        to_entity_id: to.id(),
-        component_id,
-        inventory_type_id: inventory.type_id,
-        capacity: inventory.capacity,
-        used: inventory.used,
-    };
-    let to_req = to.install(component_id, name, inventory, VERSION, inventory_permit(), ctx);
-    (from_req, to_req, migrated)
 }
 
 fun close_admin(entity: &mut Entity, mut req: Request, acl: &AdminACL, ctx: &mut TxContext) {

@@ -56,29 +56,20 @@ public fun install(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    let req = entity.install(
-        component_id,
-        name,
-        GenericModule { type_id, data },
-        VERSION,
-        generic_module_permit(),
-        ctx,
-    );
-    let power = power_grid::module_power_spec(
-        power_req,
-        draw_kind,
-        priority,
-        line_loss,
-    );
-    grid_load::connect<GenericModule>(
+    install_batch(
         entity,
-        component_id,
-        power,
-        online,
-        generic_module_permit(),
+        vector[component_id],
+        vector[type_id],
+        vector[name],
+        vector[data],
+        vector[power_req],
+        vector[draw_kind == power_grid::firm()],
+        vector[priority],
+        vector[line_loss],
+        vector[online],
         clock,
-    );
-    req
+        ctx,
+    )
 }
 
 /// `install` for many generic modules under one lock and one admin request: entry
@@ -183,10 +174,7 @@ public fun migrate(
     clock: &Clock,
     ctx: &mut TxContext,
 ): (Request, Request) {
-    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    let (from_req, to_req) = migrate_module(from, to, component_id, ctx);
-    grid_load::migrate<GenericModule>(from, to, component_id, generic_module_permit(), clock);
-    (from_req, to_req)
+    migrate_batch(from, to, vector[component_id], clock, ctx)
 }
 
 /// `migrate` for many generic modules under one request per entity. Each grid
@@ -254,8 +242,7 @@ public fun uninstall(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    let (_data, req) = extract_for_migration(entity, component_id, clock, ctx);
-    req
+    uninstall_batch(entity, vector[component_id], clock, ctx)
 }
 
 /// `uninstall` for many generic modules under one lock and one admin request. The
@@ -317,26 +304,6 @@ public fun name(entity: &Entity, component_id: u64): Option<String> {
 }
 
 // === Private Functions ===
-
-/// Move the component at `component_id` from `from` to `to`, leaving its grid
-/// connection to the caller. Returns `from`'s request, then `to`'s.
-fun migrate_module(
-    from: &mut Entity,
-    to: &mut Entity,
-    component_id: u64,
-    ctx: &mut TxContext,
-): (Request, Request) {
-    borrow_module(from, component_id);
-    let (c, from_req) = from.uninstall<GenericModule>(
-        component_id,
-        generic_module_permit(),
-        ctx,
-    );
-    let name = c.name();
-    let generic = c.unwrap(generic_module_permit());
-    let to_req = to.install(component_id, name, generic, VERSION, generic_module_permit(), ctx);
-    (from_req, to_req)
-}
 
 fun close_admin(entity: &mut Entity, mut req: Request, acl: &AdminACL, ctx: &mut TxContext) {
     admin_service::verify_admin(&mut req, acl, ctx);

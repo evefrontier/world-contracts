@@ -44,10 +44,7 @@ public(package) fun install(
     name: Option<String>,
     ctx: &mut TxContext,
 ): Request {
-    let entity_id = entity.id();
-    let req = entity.install(component_id, name, FuelBay {}, VERSION, fuel_bay_permit(), ctx);
-    event::emit(FuelBayInstalled { entity_id, component_id });
-    req
+    install_batch(entity, vector[component_id], vector[name], ctx)
 }
 
 /// Install a fuel bay under each of `component_ids` under one admin request.
@@ -81,11 +78,7 @@ public(package) fun uninstall(
     component_id: u64,
     ctx: &mut TxContext,
 ): Request {
-    assert_installed(entity, component_id);
-    let (bay_component, req) = entity.uninstall<FuelBay>(component_id, fuel_bay_permit(), ctx);
-    let FuelBay {} = bay_component.unwrap(fuel_bay_permit());
-    event::emit(FuelBayUninstalled { entity_id: entity.id(), component_id });
-    req
+    uninstall_batch(entity, vector[component_id], ctx)
 }
 
 /// Remove the fuel bays at `component_ids` under one admin request.

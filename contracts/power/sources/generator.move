@@ -44,10 +44,7 @@ public(package) fun install(
     name: Option<String>,
     ctx: &mut TxContext,
 ): Request {
-    let entity_id = entity.id();
-    let req = entity.install(component_id, name, Generator {}, VERSION, generator_permit(), ctx);
-    event::emit(GeneratorInstalled { entity_id, component_id });
-    req
+    install_batch(entity, vector[component_id], vector[name], ctx)
 }
 
 /// Install a Generator under each of `component_ids` under one admin request.
@@ -91,15 +88,7 @@ public(package) fun uninstall(
     component_id: u64,
     ctx: &mut TxContext,
 ): Request {
-    assert_installed(entity, component_id);
-    let (generator_component, req) = entity.uninstall<Generator>(
-        component_id,
-        generator_permit(),
-        ctx,
-    );
-    let Generator {} = generator_component.unwrap(generator_permit());
-    event::emit(GeneratorUninstalled { entity_id: entity.id(), component_id });
-    req
+    uninstall_batch(entity, vector[component_id], ctx)
 }
 
 /// Remove the Generators at `component_ids` under one admin request.

@@ -246,41 +246,22 @@ public fun install<T: store>(
     name: Option<String>,
     inner: T,
     version: u64,
-    _: Permit<T>,
-    _ctx: &mut TxContext,
+    permit: Permit<T>,
+    ctx: &mut TxContext,
 ): Request {
-    assert!(entity.version == VERSION, EWrongVersion);
-    assert!(!df::exists(&entity.id, ComponentKey(component_id)), EComponentExists);
-
-    df::add(&mut entity.id, ComponentKey(component_id), component::new(name, inner, version));
-    entity.component_ids.insert(component_id);
-    entity.lock();
-    request::new(
-        option::some(entity.id.to_inner()),
-        vector[admin_service::admin_requirement()],
-    )
+    entity.install_batch(vector[component_id], vector[name], vector[inner], version, permit, ctx)
 }
 
 /// Remove the component at `component_id`, returning its wrapped state to the caller.
 public fun uninstall<T: store>(
     entity: &mut Entity,
     component_id: u64,
-    _: Permit<T>,
-    _ctx: &mut TxContext,
+    permit: Permit<T>,
+    ctx: &mut TxContext,
 ): (Component<T>, Request) {
-    assert!(entity.version == VERSION, EWrongVersion);
-    assert!(
-        df::exists_with_type<_, Component<T>>(&entity.id, ComponentKey(component_id)),
-        EComponentMissing,
-    );
-
-    let c: Component<T> = df::remove(&mut entity.id, ComponentKey(component_id));
-    entity.component_ids.remove(&component_id);
-    entity.lock();
-    let req = request::new(
-        option::some(entity.id.to_inner()),
-        vector[admin_service::admin_requirement()],
-    );
+    let (mut components, req) = entity.uninstall_batch(vector[component_id], permit, ctx);
+    let c = components.pop_back();
+    components.destroy_empty();
     (c, req)
 }
 

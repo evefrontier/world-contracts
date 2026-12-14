@@ -155,17 +155,10 @@ public fun connect_many<Module: store>(
 public fun disconnect<Module: store>(
     entity: &mut Entity,
     module_id: u64,
-    _: Permit<Module>,
+    permit: Permit<Module>,
     clock: &Clock,
 ) {
-    assert!(!entity.has_component(module_id), EModuleStillInstalled);
-    let entity_id = entity.id();
-    let grid = power_grid::grid_mut(entity);
-    grid.assert_module_connected(module_id);
-    grid.settle(clock);
-    grid.disconnect_module(module_id);
-    grid.regrant(entity_id);
-    event::emit(ModuleDisconnected { entity_id, module_id });
+    disconnect_batch(entity, vector[module_id], permit, clock);
 }
 
 /// `disconnect` for many uninstalled modules of type `Module`: the grid settles

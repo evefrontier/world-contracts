@@ -111,36 +111,19 @@ public fun install(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    assert_spec(fuel_type, &selectable_fuel_types, max_output_mw, impulse_limit, volatility_limit);
-    let entity_id = entity.id();
-    let req = generator::install(entity, component_id, name, ctx);
-    let grid = power_grid::grid_mut(entity);
-    assert!(
-        power_grid::generators(grid).length() < power_grid::max_generators(),
-        ETooManyGenerators,
-    );
-    grid.settle(clock);
-    grid.connect_generator(
-        component_id,
-        fuel_type,
-        selectable_fuel_types,
-        max_output_mw,
-        impulse_limit,
-        volatility_limit,
-    );
-    if (online) grid.set_generator_online(component_id, true);
-    grid.regrant(entity_id);
-    event::emit(GeneratorConnected {
-        entity_id,
-        generator_id: component_id,
-        fuel_type,
-        selectable_fuel_types,
-        max_output_mw,
-        impulse_limit,
-        volatility_limit,
-    });
-    if (online) event::emit(GeneratorToggled { entity_id, generator_id: component_id, online });
-    req
+    install_batch(
+        entity,
+        vector[component_id],
+        vector[name],
+        vector[fuel_type],
+        vector[selectable_fuel_types],
+        vector[max_output_mw],
+        vector[impulse_limit],
+        vector[volatility_limit],
+        vector[online],
+        clock,
+        ctx,
+    )
 }
 
 /// `install` for many Generators under one lock and one admin request: entry `i`
@@ -222,15 +205,7 @@ public fun uninstall(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Request {
-    assert!(power_grid::is_generator_connected(entity, generator_id), EGeneratorNotConnected);
-    let entity_id = entity.id();
-    let req = generator::uninstall(entity, generator_id, ctx);
-    let grid = power_grid::grid_mut(entity);
-    grid.settle(clock);
-    grid.disconnect_generator(generator_id);
-    grid.regrant(entity_id);
-    event::emit(GeneratorDisconnected { entity_id, generator_id });
-    req
+    uninstall_batch(entity, vector[generator_id], clock, ctx)
 }
 
 /// `uninstall` for many Generators under one lock and one admin request. The grid
@@ -267,25 +242,7 @@ public fun migrate(
     clock: &Clock,
     ctx: &mut TxContext,
 ): (Request, Request) {
-    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    assert!(power_grid::is_generator_connected(from, generator_id), EGeneratorNotConnected);
-    let state = power_grid::generator_state(from, generator_id);
-    let name = generator::name(from, generator_id);
-    let from_req = uninstall(from, generator_id, clock, ctx);
-    let to_req = install(
-        to,
-        generator_id,
-        name,
-        state.generator_fuel_type(),
-        state.selectable_fuel_types(),
-        state.max_output_mw(),
-        state.impulse_limit(),
-        state.volatility_limit(),
-        state.online(),
-        clock,
-        ctx,
-    );
-    (from_req, to_req)
+    migrate_batch(from, to, vector[generator_id], clock, ctx)
 }
 
 /// `migrate` for many Generators under one request per entity, each keeping its
@@ -323,7 +280,7 @@ public fun migrate_batch(
 }
 
 /// Bring a Generator online or offline. Settles before capacity changes,
-/// because burn depends on which Generators run.
+/// because burn depends on which Generators run. Aborts if it is already in that state.
 public fun set_generator(
     entity: &mut Entity,
     req: &mut Request,
@@ -331,27 +288,12 @@ public fun set_generator(
     online: bool,
     clock: &Clock,
 ) {
-    let entity_id = entity.id();
-    let (_requirement, mut frame, grid) = power_grid::take_grid(
-        entity,
-        req,
-        power_grid::operate_grid_permit(),
-    );
-    assert!(power_grid::generators(grid).contains(&generator_id), EGeneratorNotConnected);
-    grid.settle(clock);
-    let already_online = power_grid::generators(grid).get(&generator_id).online();
-    if (online) assert!(!already_online, EGeneratorAlreadyOnline)
-    else assert!(already_online, EGeneratorAlreadyOffline);
-    grid.set_generator_online(generator_id, online);
-    event::emit(GeneratorToggled { entity_id, generator_id, online });
-    grid.regrant(entity_id);
-    frame.require(access::requirement<OperateGenerator>());
-    req.enqueue(frame);
+    toggle_generators(entity, req, vector[generator_id], online, false, clock);
 }
 
 /// `set_generator` for many Generators, all switched to `online`, with the same
-/// action and permission. The grid settles and regrants once for the batch.
-/// Aborts if any Generator is already in that state.
+/// action and permission. Generators already in that state are skipped. The grid
+/// settles and regrants once for the batch.
 public fun set_generators(
     entity: &mut Entity,
     req: &mut Request,
@@ -359,28 +301,7 @@ public fun set_generators(
     online: bool,
     clock: &Clock,
 ) {
-    assert!(!generator_ids.is_empty(), ENoGenerators);
-    let entity_id = entity.id();
-    let (_requirement, mut frame, grid) = power_grid::take_grid(
-        entity,
-        req,
-        power_grid::operate_grid_permit(),
-    );
-    grid.settle(clock);
-    generator_ids.do_ref!(|id| {
-        let generators = power_grid::generators(grid);
-        assert!(generators.contains(id), EGeneratorNotConnected);
-        let already_online = generators.get(id).online();
-        if (online) assert!(!already_online, EGeneratorAlreadyOnline)
-        else assert!(already_online, EGeneratorAlreadyOffline);
-        grid.set_generator_online(*id, online);
-    });
-    grid.regrant(entity_id);
-    generator_ids.do!(
-        |generator_id| event::emit(GeneratorToggled { entity_id, generator_id, online }),
-    );
-    frame.require(access::requirement<OperateGenerator>());
-    req.enqueue(frame);
+    toggle_generators(entity, req, generator_ids, online, true, clock);
 }
 
 /// Set an offline Generator's preferred fuel to `fuel_type`, one of its
@@ -486,6 +407,42 @@ public fun assert_generator(entity: &mut Entity, req: &mut Request) {
 }
 
 // === Private Functions ===
+
+/// Switch `generator_ids` to `online`. With `skip_unchanged`, a Generator already in
+/// that state is left alone and emits nothing; otherwise it aborts.
+fun toggle_generators(
+    entity: &mut Entity,
+    req: &mut Request,
+    generator_ids: vector<u64>,
+    online: bool,
+    skip_unchanged: bool,
+    clock: &Clock,
+) {
+    assert!(!generator_ids.is_empty(), ENoGenerators);
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::operate_grid_permit(),
+    );
+    grid.settle(clock);
+    let mut toggled = vector[];
+    generator_ids.do!(|id| {
+        let generators = power_grid::generators(grid);
+        assert!(generators.contains(&id), EGeneratorNotConnected);
+        if (generators.get(&id).online() == online) {
+            if (online) assert!(skip_unchanged, EGeneratorAlreadyOnline)
+            else assert!(skip_unchanged, EGeneratorAlreadyOffline);
+        } else {
+            grid.set_generator_online(id, online);
+            toggled.push_back(id);
+        };
+    });
+    grid.regrant(entity_id);
+    toggled.do!(|generator_id| event::emit(GeneratorToggled { entity_id, generator_id, online }));
+    frame.require(access::requirement<OperateGenerator>());
+    req.enqueue(frame);
+}
 
 fun assert_spec(
     fuel_type: u64,

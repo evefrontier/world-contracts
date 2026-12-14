@@ -403,21 +403,27 @@ fun set_generators_empty_aborts() {
     abort
 }
 
-#[test, expected_failure(abort_code = grid_generator::EGeneratorAlreadyOnline)]
-fun set_generators_already_online_aborts() {
+#[test]
+fun set_generators_skips_those_already_in_state() {
     let mut scenario = ts::begin(admin());
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = powered(&mut scenario, &clock);
-    set_generators(&mut scenario, entity_id, ids(2), true, &clock);
+    set_generators(&mut scenario, entity_id, vector[generator_id(0)], false, &clock);
 
-    abort
+    set_generators(&mut scenario, entity_id, ids(3), false, &clock);
+    assert!(capacity(&mut scenario, entity_id) == 0);
+    states(&mut scenario, entity_id, ids(3)).do!(|s| assert!(!s.online()));
+
+    clock.destroy_for_testing();
+    scenario.end();
 }
 
-#[test, expected_failure(abort_code = grid_generator::EGeneratorAlreadyOffline)]
-fun set_generators_duplicate_id_aborts() {
+#[test]
+fun set_generators_duplicate_id_switches_once() {
     let mut scenario = ts::begin(admin());
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = powered(&mut scenario, &clock);
+
     set_generators(
         &mut scenario,
         entity_id,
@@ -425,8 +431,10 @@ fun set_generators_duplicate_id_aborts() {
         false,
         &clock,
     );
+    assert!(capacity(&mut scenario, entity_id) == OUTPUTS[1] + OUTPUTS[2]);
 
-    abort
+    clock.destroy_for_testing();
+    scenario.end();
 }
 
 #[test, expected_failure(abort_code = grid_generator::EGeneratorNotConnected)]
