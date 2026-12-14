@@ -458,12 +458,12 @@ public fun set_fuel_bay(
     online: bool,
     clock: &Clock,
 ) {
-    set_fuel_bays(entity, req, vector[fuel_bay_id], online, clock);
+    toggle_fuel_bays(entity, req, vector[fuel_bay_id], online, false, clock);
 }
 
 /// `set_fuel_bay` for many bays, all switched to `online`, with the same action
-/// and permission. The grid settles and regrants once for the batch. Aborts if
-/// any bay is already in that state.
+/// and permission. Bays already in that state are skipped. The grid settles and
+/// regrants once for the batch.
 public fun set_fuel_bays(
     entity: &mut Entity,
     req: &mut Request,
@@ -471,25 +471,7 @@ public fun set_fuel_bays(
     online: bool,
     clock: &Clock,
 ) {
-    assert!(!fuel_bay_ids.is_empty(), ENoFuelBays);
-    let entity_id = entity.id();
-    let (_requirement, mut frame, grid) = power_grid::take_grid(
-        entity,
-        req,
-        power_grid::operate_grid_permit(),
-    );
-    grid.settle(clock);
-    fuel_bay_ids.do_ref!(|id| {
-        assert!(power_grid::bays(grid).contains(id), EFuelBayNotConnected);
-        let already_online = grid.bay_state(*id).bay_online();
-        if (online) assert!(!already_online, EFuelBayAlreadyOnline)
-        else assert!(already_online, EFuelBayAlreadyOffline);
-        grid.set_bay_online(*id, online);
-    });
-    grid.regrant(entity_id);
-    fuel_bay_ids.do!(|fuel_bay_id| event::emit(FuelBayToggled { entity_id, fuel_bay_id, online }));
-    frame.require(access::requirement<OperateFuelBay>());
-    req.enqueue(frame);
+    toggle_fuel_bays(entity, req, fuel_bay_ids, online, true, clock);
 }
 
 // TODO: an `Item` to fuel path once inventory can connect to the fuel bay.
@@ -630,6 +612,41 @@ public fun load_thermal_inefficiency(load: &FuelLoad): u64 {
 }
 
 // === Private Functions ===
+
+/// Switch `fuel_bay_ids` to `online`. With `skip_unchanged`, a bay already in that
+/// state is left alone and emits nothing; otherwise it aborts.
+fun toggle_fuel_bays(
+    entity: &mut Entity,
+    req: &mut Request,
+    fuel_bay_ids: vector<u64>,
+    online: bool,
+    skip_unchanged: bool,
+    clock: &Clock,
+) {
+    assert!(!fuel_bay_ids.is_empty(), ENoFuelBays);
+    let entity_id = entity.id();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::operate_grid_permit(),
+    );
+    grid.settle(clock);
+    let mut toggled = vector[];
+    fuel_bay_ids.do!(|id| {
+        assert!(power_grid::bays(grid).contains(&id), EFuelBayNotConnected);
+        if (grid.bay_state(id).bay_online() == online) {
+            if (online) assert!(skip_unchanged, EFuelBayAlreadyOnline)
+            else assert!(skip_unchanged, EFuelBayAlreadyOffline);
+        } else {
+            grid.set_bay_online(id, online);
+            toggled.push_back(id);
+        };
+    });
+    grid.regrant(entity_id);
+    toggled.do!(|fuel_bay_id| event::emit(FuelBayToggled { entity_id, fuel_bay_id, online }));
+    frame.require(access::requirement<OperateFuelBay>());
+    req.enqueue(frame);
+}
 
 /// Unpack `load` for bay `fuel_bay_id` on `entity`. Aborts unless the load is
 /// that bay's fuel and from the same tenant.

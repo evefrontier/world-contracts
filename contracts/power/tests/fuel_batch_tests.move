@@ -337,14 +337,32 @@ fun set_fuel_bays_empty_aborts() {
     abort
 }
 
-#[test, expected_failure(abort_code = grid_fuel::EFuelBayAlreadyOffline)]
-fun set_fuel_bays_already_offline_aborts() {
+#[test]
+fun set_fuel_bays_skips_those_already_in_state() {
     let mut scenario = ts::begin(admin());
     let clock = clock::create_for_testing(scenario.ctx());
     let entity_id = stocked(&mut scenario, &clock);
-    set_fuel_bays(&mut scenario, entity_id, vector[fuel_bay_id(), BAY_2], false, &clock);
+    let ids = vector[fuel_bay_id(), BAY_2];
 
-    abort
+    set_fuel_bays(&mut scenario, entity_id, ids, false, &clock);
+    assert!(settled_fuel(&mut scenario, entity_id) == 0);
+    bay_states(&mut scenario, entity_id, ids).do!(|s| assert!(!s.bay_online()));
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test]
+fun set_fuel_bays_duplicate_id_switches_once() {
+    let mut scenario = ts::begin(admin());
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = stocked(&mut scenario, &clock);
+
+    set_fuel_bays(&mut scenario, entity_id, vector[BAY_2, BAY_2], true, &clock);
+    bay_states(&mut scenario, entity_id, vector[BAY_2]).do!(|s| assert!(s.bay_online()));
+
+    clock.destroy_for_testing();
+    scenario.end();
 }
 
 #[test, expected_failure(abort_code = grid_fuel::EFuelBayNotConnected)]
