@@ -54,6 +54,12 @@
       "publishedAt": "0x28b3e4df4b981306ca71d4553987ec59fa528c24061ceb53bcaeb86ac4efc6a6",
       "upgradeCap": "0xad64e27a200ecf58dacd0244eda5219601c52088a738e55ad41a259a41f1301d",
       "version": 1
+    },
+    "currency": {
+      "originalId": "0x6650288590f434ffcd4d12b00486980cfd686d70da31c72e115847b199dea363",
+      "publishedAt": "0x6650288590f434ffcd4d12b00486980cfd686d70da31c72e115847b199dea363",
+      "upgradeCap": "0xe07c6131f855d7399ca478d41b52bf0329d77f617d02b33423308dc4468887c7",
+      "version": 1
     }
   },
   "sharedObjects": {
@@ -76,6 +82,10 @@
       "id": "0x638079777acca86502e0f0e64c96a01e03b366e2da40b148d4e8370333ef93ca",
       "initialSharedVersion": "656380351",
       "type": "0x28b3e4df4b981306ca71d4553987ec59fa528c24061ceb53bcaeb86ac4efc6a6::registry::KillmailRegistry"
+    },
+    "eveCurrency": {
+      "id": "0x9edcd6fb4c430845ff1309edffbd5f20b15e67855f153713678b862bfd169434",
+      "type": "0x2::coin_registry::Currency<0x6650288590f434ffcd4d12b00486980cfd686d70da31c72e115847b199dea363::EVE::EVE>"
     }
   },
   "mvr": {
@@ -100,7 +110,9 @@
       "packageInfo": "0xcfa7f27da27d48804be7879b9861937a47231c542dd91f1634366072654cb675"
     },
     "currency": {
-      "appCap": "0xc2346c5e6d8259f8675933ef8442d55a518ac5defe60af6af47ff4e77cabe01f"
+      "appCap": "0xc2346c5e6d8259f8675933ef8442d55a518ac5defe60af6af47ff4e77cabe01f",
+      "name": "@evefrontier/currency",
+      "packageInfo": "0xd1d4a7d2682302872e70f57a621d8dc3412613f2807bc5aed780a3da3519928e"
     },
     "creation": {
       "appCap": "0xda39b84328579eefeaafe781fc7bab6188574bfc4fae60c5537b782ff3f0540b",
