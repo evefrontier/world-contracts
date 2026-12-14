@@ -139,7 +139,7 @@ jobs:
             exit 0
           fi
           branch="deploy-currency-records/${{ inputs.env }}-${{ github.run_id }}"
-          title="deploy-currency(${{ inputs.env }}): $IMAGE_TAG"
+          title="${{ inputs.mode }}-currency(${{ inputs.env }}): $IMAGE_TAG"
           git commit -m "$title"
           git push origin "HEAD:${branch}"
           if [[ -z "${{ steps.app-token.outputs.token }}" ]]; then
