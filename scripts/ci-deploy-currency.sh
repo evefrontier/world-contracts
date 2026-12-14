@@ -17,13 +17,16 @@ if [[ "$MODE" == "deploy" ]]; then
     ci_clear_published "$PKG"
 fi
 
+# Export the records on any exit, so a later failure (MVR) can't drop what
+# landed on chain. An upgrade rewrites each Published.toml as it goes, so arm
+# it first; a fresh deploy has cleared them, so arm it only once it succeeds.
+if [[ "$MODE" == "upgrade" ]]; then trap 'ci_export_artifacts "$PKG"' EXIT; fi
 run ./scripts/deploy-currency.sh "$TARGET_ENV" "$MODE"
+trap 'ci_export_artifacts "$PKG"' EXIT
 
 if [[ "$MODE" == "upgrade" ]]; then
     ci_mvr_git_versions "$PKG"
-    ci_export_artifacts "$PKG"
     exit 0
 fi
 
 ci_mvr_deploy_pkg "$PKG"
-ci_export_artifacts "$PKG"

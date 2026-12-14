@@ -69,6 +69,7 @@ jobs:
         run: docker pull "${{ steps.cfg.outputs.image }}"
 
       - name: Deploy / upgrade currency (+ MVR)
+        id: deploy
         env:
           DEPLOYER_KEY: ${{ secrets.SUI_DEPLOYER_KEY }}
           APPCAP_KEY: ${{ secrets.SUI_APPCAP_KEY }}
@@ -91,14 +92,21 @@ jobs:
             "${{ steps.cfg.outputs.image }}" \
             -c "mkdir -p deployments/$env && cat /app/world.json.seed > deployments/$env/world.json && rm -f /app/world.json.seed && scripts/ci-deploy-currency.sh"
           docker cp "deployments/$env/world.json" "$CONTAINER:/app/world.json.seed"
-          docker start -a "$CONTAINER"
+          # Keep going on failure: the container exports its records on any
+          # exit, and an upgrade that landed must still get its records PR.
+          rc=0
+          docker start -a "$CONTAINER" || rc=$?
 
           tmp="$(mktemp -d)"
-          docker cp "$CONTAINER:/app/deployments/$env/records/." "$tmp/"
-          cp -r "$tmp/contracts/." contracts/
-          mkdir -p "deployments/$env"
-          cp "$tmp/world.json" "deployments/$env/world.json"
+          if docker cp "$CONTAINER:/app/deployments/$env/records/." "$tmp/" 2>/dev/null; then
+            cp -r "$tmp/contracts/." contracts/
+            mkdir -p "deployments/$env"
+            cp "$tmp/world.json" "deployments/$env/world.json"
+          else
+            echo "::warning::No records exported; nothing to commit."
+          fi
           rm -rf "$tmp"
+          exit "$rc"
 
       - name: Remove deploy container
         if: always()
@@ -108,7 +116,7 @@ jobs:
       # checks would never report. Open it as the records GitHub App instead.
       - name: Mint records PR token
         id: app-token
-        if: vars.RECORDS_APP_CLIENT_ID != ''
+        if: ${{ always() && steps.deploy.outcome != 'skipped' && vars.RECORDS_APP_CLIENT_ID != '' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RECORDS_APP_CLIENT_ID }}
@@ -118,7 +126,9 @@ jobs:
           permission-pull-requests: write
 
       - name: Open deployment records PR
+        if: ${{ always() && steps.deploy.outcome != 'skipped' }}
         env:
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           IMAGE_TAG: ${{ inputs.image_tag }}
         run: |
@@ -138,9 +148,13 @@ jobs:
           if [[ -z "${{ steps.app-token.outputs.token }}" ]]; then
             echo "::warning::RECORDS_APP_CLIENT_ID not set; the PR is opened with GITHUB_TOKEN and its checks will not run."
           fi
+          body="Automated ${{ github.workflow }} records for \`${{ inputs.env }}\` from image \`$IMAGE_TAG\` (mode: ${{ inputs.mode }}, commit: ${{ github.sha }})."
+          if [[ "$DEPLOY_OUTCOME" != "success" ]]; then
+            body+=$'\n\n'"**The deploy step failed** after these records were written (run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). They match the chain; finish the failed steps by hand."
+          fi
           gh pr create \
             --base "$GITHUB_REF_NAME" \
             --head "$branch" \
             --title "$title" \
-            --body "Automated currency deployment records for \`${{ inputs.env }}\` from image \`$IMAGE_TAG\` (mode: ${{ inputs.mode }}, commit: ${{ github.sha }})." \
+            --body "$body" \
             || echo "PR creation blocked; open one from: https://github.com/${{ github.repository }}/compare/${GITHUB_REF_NAME}...${branch}?expand=1"
