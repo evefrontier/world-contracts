@@ -76,6 +76,8 @@ jobs:
           TARGET_ENV: ${{ inputs.env }}
           MODE: ${{ inputs.mode }}
           NET: ${{ steps.cfg.outputs.net }}
+          # Per-environment variable: receives the deployer's 10M EVE after a fresh publish.
+          EXCHANGE_ADDRESS: ${{ vars.EXCHANGE_ADDRESS }}
           CONTAINER: deploy-currency-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           env="${{ inputs.env }}"
@@ -93,7 +95,7 @@ jobs:
           docker create --name "$CONTAINER" \
             -e CI=true \
             -e DEPLOYER_KEY -e APPCAP_KEY \
-            -e TARGET_ENV -e MODE -e NET \
+            -e TARGET_ENV -e MODE -e NET -e EXCHANGE_ADDRESS \
             -e COMMIT="${{ github.sha }}" \
             --entrypoint bash \
             "${{ steps.cfg.outputs.image }}" \
