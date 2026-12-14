@@ -193,11 +193,10 @@ public fun install(
     req
 }
 
-/// `install` for many Inventories in one call: entry `i` of each vector
-/// describes Inventory `component_ids[i]`, and `firms[i]` picks a Firm draw
-/// over Elastic. Closes each admin request against `acl`, so the sender must
-/// be an admin. The grid settles and regrants once for the batch.
-public fun install_many(
+/// `install` for many Inventories under one lock and one admin request: entry
+/// `i` of each vector describes Inventory `component_ids[i]`, and `firms[i]` picks
+/// a Firm draw over Elastic. The grid settles and regrants once for the batch.
+public fun install_batch(
     entity: &mut Entity,
     component_ids: vector<u64>,
     type_ids: vector<u64>,
@@ -208,10 +207,9 @@ public fun install_many(
     priorities: vector<u64>,
     line_losses: vector<u64>,
     onlines: vector<bool>,
-    acl: &AdminACL,
     clock: &Clock,
     ctx: &mut TxContext,
-) {
+): Request {
     let count = component_ids.length();
     assert!(count > 0, ENoInventories);
     assert!(
@@ -222,33 +220,23 @@ public fun install_many(
         ELengthMismatch,
     );
     let entity_id = entity.id();
-    let mut last_req = option::none();
-    count.do!(|i| {
-        let inventory = Inventory {
+    let inventories = vector::tabulate!(
+        count,
+        |i| Inventory {
             type_id: type_ids[i],
             capacity: capacities[i],
             used: 0,
             items: item::new_bag(ctx),
-        };
-        let req = entity.install(
-            component_ids[i],
-            names[i],
-            inventory,
-            VERSION,
-            inventory_permit(),
-            ctx,
-        );
-        event::emit(InventoryInstalled {
-            entity_id,
-            component_id: component_ids[i],
-            inventory_type_id: type_ids[i],
-            name: names[i],
-            capacity: capacities[i],
-        });
-        // The grid is reachable only while the entity holds a request, so the
-        // last one stays open for the one grid connect.
-        if (i + 1 < count) close_admin(entity, req, acl, ctx) else last_req.fill(req);
-    });
+        },
+    );
+    let req = entity.install_batch(
+        component_ids,
+        names,
+        inventories,
+        VERSION,
+        inventory_permit(),
+        ctx,
+    );
     let specs = vector::tabulate!(
         count,
         |i| power_grid::module_power_spec(
@@ -266,7 +254,49 @@ public fun install_many(
         inventory_permit(),
         clock,
     );
-    close_admin(entity, last_req.destroy_some(), acl, ctx);
+    count.do!(
+        |i| event::emit(InventoryInstalled {
+            entity_id,
+            component_id: component_ids[i],
+            inventory_type_id: type_ids[i],
+            name: names[i],
+            capacity: capacities[i],
+        }),
+    );
+    req
+}
+
+/// Deprecated: use `install_batch`. Closes the batch's admin request against `acl`.
+public fun install_many(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    type_ids: vector<u64>,
+    names: vector<Option<String>>,
+    capacities: vector<u64>,
+    power_reqs: vector<u64>,
+    firms: vector<bool>,
+    priorities: vector<u64>,
+    line_losses: vector<u64>,
+    onlines: vector<bool>,
+    acl: &AdminACL,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    let req = install_batch(
+        entity,
+        component_ids,
+        type_ids,
+        names,
+        capacities,
+        power_reqs,
+        firms,
+        priorities,
+        line_losses,
+        onlines,
+        clock,
+        ctx,
+    );
+    close_admin(entity, req, acl, ctx);
 }
 
 /// Remove the storage component and disconnect it from the power grid. Aborts if it was never
@@ -319,9 +349,61 @@ public fun migrate(
     (from_req, to_req)
 }
 
-/// `migrate` for many Inventories in one call, closing each admin request
-/// against `acl`: the sender must be an admin. Each grid settles and regrants
-/// once for the batch, not once per Inventory.
+/// `migrate` for many Inventories under one request per entity, items and all.
+/// Each grid settles and regrants once for the batch. Returns `from`'s request,
+/// then `to`'s.
+public fun migrate_batch(
+    from: &mut Entity,
+    to: &mut Entity,
+    component_ids: vector<u64>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): (Request, Request) {
+    assert!(!component_ids.is_empty(), ENoInventories);
+    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
+    component_ids.do_ref!(|id| {
+        assert!(from.has_component_with_type<Inventory>(*id), EComponentMissing);
+        let _ = borrow_component(from, *id);
+    });
+    let (mut components, from_req) = from.uninstall_batch<Inventory>(
+        component_ids,
+        inventory_permit(),
+        ctx,
+    );
+    components.reverse();
+    let (from_entity_id, to_entity_id) = (from.id(), to.id());
+    let mut names = vector[];
+    let mut inventories = vector[];
+    let mut migrated = vector[];
+    component_ids.do_ref!(|component_id| {
+        let c = components.pop_back();
+        names.push_back(c.name());
+        let inventory = c.unwrap(inventory_permit());
+        migrated.push_back(InventoryMigrated {
+            from_entity_id,
+            to_entity_id,
+            component_id: *component_id,
+            inventory_type_id: inventory.type_id,
+            capacity: inventory.capacity,
+            used: inventory.used,
+        });
+        inventories.push_back(inventory);
+    });
+    components.destroy_empty();
+    let to_req = to.install_batch(
+        component_ids,
+        names,
+        inventories,
+        VERSION,
+        inventory_permit(),
+        ctx,
+    );
+    grid_load::migrate_many<Inventory>(from, to, component_ids, inventory_permit(), clock);
+    migrated.do!(|event| event::emit(event));
+    (from_req, to_req)
+}
+
+/// Deprecated: use `migrate_batch`. Closes both admin requests against `acl`.
 public fun migrate_many(
     from: &mut Entity,
     to: &mut Entity,
@@ -330,23 +412,7 @@ public fun migrate_many(
     clock: &Clock,
     ctx: &mut TxContext,
 ) {
-    assert!(!component_ids.is_empty(), ENoInventories);
-    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    let last = component_ids.length() - 1;
-    let mut migrated = vector[];
-    last.do!(|i| {
-        let (from_req, to_req, event) = migrate_inventory(from, to, component_ids[i], ctx);
-        migrated.push_back(event);
-        close_admin(from, from_req, acl, ctx);
-        close_admin(to, to_req, acl, ctx);
-    });
-    // The grids are reachable only while both entities hold a request, so the
-    // last Inventory's requests stay open for the one grid move.
-    let (from_req, to_req, event) = migrate_inventory(from, to, component_ids[last], ctx);
-    migrated.push_back(event);
-    grid_load::migrate_many<Inventory>(from, to, component_ids, inventory_permit(), clock);
-    // After the grid's events, as in `migrate`.
-    migrated.do!(|event| event::emit(event));
+    let (from_req, to_req) = migrate_batch(from, to, component_ids, clock, ctx);
     close_admin(from, from_req, acl, ctx);
     close_admin(to, to_req, acl, ctx);
 }

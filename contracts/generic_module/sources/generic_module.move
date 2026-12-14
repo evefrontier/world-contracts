@@ -81,25 +81,23 @@ public fun install(
     req
 }
 
-/// `install` for many generic modules in one call: entry `i` of each vector
-/// describes module `component_ids[i]`, and `firms[i]` picks a Firm draw over
-/// Elastic. Closes each admin request against `acl`, so the sender must be an
-/// admin. The grid settles and regrants once for the batch.
-public fun install_many(
+/// `install` for many generic modules under one lock and one admin request: entry
+/// `i` of each vector describes module `component_ids[i]`, and `firms[i]` picks a
+/// Firm draw over Elastic. The grid settles and regrants once for the batch.
+public fun install_batch(
     entity: &mut Entity,
     component_ids: vector<u64>,
     type_ids: vector<u64>,
     names: vector<Option<String>>,
-    datas: vector<vector<u8>>,
+    mut datas: vector<vector<u8>>,
     power_reqs: vector<u64>,
     firms: vector<bool>,
     priorities: vector<u64>,
     line_losses: vector<u64>,
     onlines: vector<bool>,
-    acl: &AdminACL,
     clock: &Clock,
     ctx: &mut TxContext,
-) {
+): Request {
     let count = component_ids.length();
     assert!(count > 0, ENoModules);
     assert!(
@@ -109,22 +107,19 @@ public fun install_many(
             && onlines.length() == count,
         ELengthMismatch,
     );
-    let mut datas = datas;
     datas.reverse();
-    let mut last_req = option::none();
-    count.do!(|i| {
-        let req = entity.install(
-            component_ids[i],
-            names[i],
-            GenericModule { type_id: type_ids[i], data: datas.pop_back() },
-            VERSION,
-            generic_module_permit(),
-            ctx,
-        );
-        // The grid is reachable only while the entity holds a request, so the
-        // last one stays open for the one grid connect.
-        if (i + 1 < count) close_admin(entity, req, acl, ctx) else last_req.fill(req);
-    });
+    let modules = vector::tabulate!(
+        count,
+        |i| GenericModule { type_id: type_ids[i], data: datas.pop_back() },
+    );
+    let req = entity.install_batch(
+        component_ids,
+        names,
+        modules,
+        VERSION,
+        generic_module_permit(),
+        ctx,
+    );
     let specs = vector::tabulate!(
         count,
         |i| power_grid::module_power_spec(
@@ -142,7 +137,40 @@ public fun install_many(
         generic_module_permit(),
         clock,
     );
-    close_admin(entity, last_req.destroy_some(), acl, ctx);
+    req
+}
+
+/// Deprecated: use `install_batch`. Closes the batch's admin request against `acl`.
+public fun install_many(
+    entity: &mut Entity,
+    component_ids: vector<u64>,
+    type_ids: vector<u64>,
+    names: vector<Option<String>>,
+    datas: vector<vector<u8>>,
+    power_reqs: vector<u64>,
+    firms: vector<bool>,
+    priorities: vector<u64>,
+    line_losses: vector<u64>,
+    onlines: vector<bool>,
+    acl: &AdminACL,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    let req = install_batch(
+        entity,
+        component_ids,
+        type_ids,
+        names,
+        datas,
+        power_reqs,
+        firms,
+        priorities,
+        line_losses,
+        onlines,
+        clock,
+        ctx,
+    );
+    close_admin(entity, req, acl, ctx);
 }
 
 /// Move the generic module at `component_id` from `from` to `to` with its data,
@@ -161,9 +189,51 @@ public fun migrate(
     (from_req, to_req)
 }
 
-/// `migrate` for many generic modules in one call, closing each admin request
-/// against `acl`: the sender must be an admin. Each grid settles and regrants
-/// once for the batch, not once per module.
+/// `migrate` for many generic modules under one request per entity. Each grid
+/// settles and regrants once for the batch. Returns `from`'s request, then `to`'s.
+public fun migrate_batch(
+    from: &mut Entity,
+    to: &mut Entity,
+    component_ids: vector<u64>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): (Request, Request) {
+    assert!(!component_ids.is_empty(), ENoModules);
+    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
+    component_ids.do_ref!(|id| { let _ = borrow_module(from, *id); });
+    let (mut components, from_req) = from.uninstall_batch<GenericModule>(
+        component_ids,
+        generic_module_permit(),
+        ctx,
+    );
+    components.reverse();
+    let mut names = vector[];
+    let mut modules = vector[];
+    while (!components.is_empty()) {
+        let c = components.pop_back();
+        names.push_back(c.name());
+        modules.push_back(c.unwrap(generic_module_permit()));
+    };
+    components.destroy_empty();
+    let to_req = to.install_batch(
+        component_ids,
+        names,
+        modules,
+        VERSION,
+        generic_module_permit(),
+        ctx,
+    );
+    grid_load::migrate_many<GenericModule>(
+        from,
+        to,
+        component_ids,
+        generic_module_permit(),
+        clock,
+    );
+    (from_req, to_req)
+}
+
+/// Deprecated: use `migrate_batch`. Closes both admin requests against `acl`.
 public fun migrate_many(
     from: &mut Entity,
     to: &mut Entity,
@@ -172,24 +242,7 @@ public fun migrate_many(
     clock: &Clock,
     ctx: &mut TxContext,
 ) {
-    assert!(!component_ids.is_empty(), ENoModules);
-    assert!(from.key().tenant() == to.key().tenant(), EWrongTenant);
-    let last = component_ids.length() - 1;
-    last.do!(|i| {
-        let (from_req, to_req) = migrate_module(from, to, component_ids[i], ctx);
-        close_admin(from, from_req, acl, ctx);
-        close_admin(to, to_req, acl, ctx);
-    });
-    // The grids are reachable only while both entities hold a request, so the
-    // last module's requests stay open for the one grid move.
-    let (from_req, to_req) = migrate_module(from, to, component_ids[last], ctx);
-    grid_load::migrate_many<GenericModule>(
-        from,
-        to,
-        component_ids,
-        generic_module_permit(),
-        clock,
-    );
+    let (from_req, to_req) = migrate_batch(from, to, component_ids, clock, ctx);
     close_admin(from, from_req, acl, ctx);
     close_admin(to, to_req, acl, ctx);
 }
