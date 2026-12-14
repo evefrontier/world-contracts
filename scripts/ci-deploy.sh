@@ -17,9 +17,10 @@ if [[ "$MODE" == "deploy" ]]; then
     ci_clear_published "${PACKAGES[@]}"
 fi
 
-# Export the records on any exit, so a later failure (MVR, admins) can't drop what
-# landed on chain. An upgrade rewrites each Published.toml as it goes, so arm
-# it first; a fresh deploy has cleared them, so arm it only once it succeeds.
+# Export the records on any exit. An upgrade rewrites each Published.toml as it
+# goes and the next upgrade builds on them, so arm it first: a failed upgrade or
+# admin seeding still exports what landed. A failed fresh deploy is rerun, so
+# arm it only once deploy-world.sh succeeds, for a later MVR failure.
 if [[ "$MODE" == "upgrade" ]]; then trap 'ci_export_artifacts "${PACKAGES[@]}"' EXIT; fi
 run ./scripts/deploy-world.sh "$TARGET_ENV" "$MODE"
 trap 'ci_export_artifacts "${PACKAGES[@]}"' EXIT

@@ -150,7 +150,7 @@ jobs:
           fi
           body="Automated ${{ github.workflow }} records for \`${{ inputs.env }}\` from image \`$IMAGE_TAG\` (mode: ${{ inputs.mode }}, commit: ${{ github.sha }})."
           if [[ "$DEPLOY_OUTCOME" != "success" ]]; then
-            body+=$'\n\n'"**The deploy step failed** after these records were written (run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). They match the chain; finish the failed steps by hand."
+            body+=$'\n\n'"**The deploy step failed** (run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). \`Published.toml\` matches the chain; \`world.json\` may be stale until the next successful upgrade. Finish the failed steps by hand."
           fi
           gh pr create \
             --base "$GITHUB_REF_NAME" \
