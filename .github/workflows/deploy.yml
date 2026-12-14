@@ -181,3 +181,31 @@ jobs:
             --title "$title" \
             --body "Automated deployment records for \`${{ inputs.env }}\` from image \`$IMAGE_TAG\` (mode: ${{ inputs.mode }}, version: $VERSION, commit: ${{ github.sha }})." \
             || echo "PR creation blocked; open one from: https://github.com/${{ github.repository }}/compare/${GITHUB_REF_NAME}...${branch}?expand=1"
+
+      # wallet-core embeds each tier's package ids, type origins and
+      # ObjectRegistry id; run its MVR cache workflow so it regenerates them and
+      # opens a PR. That workflow decides whether anything changed, so this runs
+      # for every env. Optional and last, after the records are pushed: without
+      # the App both steps are skipped, and neither can fail the deploy
+      # (wallet-core's daily run catches up).
+      - name: Mint wallet-core dispatch token
+        id: wallet-core-token
+        if: vars.WALLET_CORE_DISPATCH_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.WALLET_CORE_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.WALLET_CORE_DISPATCH_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: wallet-core
+          # workflow_dispatch needs only actions: write, which can't push code
+          # or create releases (repository_dispatch would need contents: write).
+          permission-actions: write
+
+      - name: Ask wallet-core to refresh its MVR cache
+        if: steps.wallet-core-token.outputs.token != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.wallet-core-token.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: gh workflow run mvr-cache.yml --repo "$OWNER/wallet-core"
