@@ -11,7 +11,7 @@ use core::{
     test_helpers::{setup, take_registry, take_acl, claim, create_entity, tenant}
 };
 use std::string;
-use sui::test_scenario as ts;
+use sui::{event, test_scenario as ts};
 
 public struct Counter has store {
     value: u64,
@@ -1135,6 +1135,39 @@ fun multiple_docked_entities_reject_undocked_source() {
     station.assert_docked(ship_c.id());
 
     abort
+}
+
+#[test]
+fun dock_and_undock_emit_events() {
+    let mut scenario = ts::begin(@0xA);
+    setup(&mut scenario);
+
+    ts::next_tx(&mut scenario, @0xA);
+    let mut registry = take_registry(&scenario);
+    let acl = take_acl(&scenario);
+    let mut station = claim(&mut registry, &acl, 1, scenario.ctx());
+    let mut ship = claim(&mut registry, &acl, 2, scenario.ctx());
+    let (station_id, ship_id) = (station.id(), ship.id());
+
+    dock_as_admin(&mut station, &mut ship, &acl, scenario.ctx());
+    let docked = event::events_by_type<entity::EntityDocked>();
+    assert!(docked.length() == 1);
+    let (target_id, chaser_id) = docked[0].entity_docked_fields();
+    assert!(target_id == station_id && chaser_id == ship_id);
+    assert!(event::events_by_type<entity::EntityUndocked>().is_empty());
+
+    undock_as_admin(&mut station, &mut ship, &acl, scenario.ctx());
+    let undocked = event::events_by_type<entity::EntityUndocked>();
+    assert!(undocked.length() == 1);
+    let (target_id, chaser_id) = undocked[0].entity_undocked_fields();
+    assert!(target_id == station_id && chaser_id == ship_id);
+    assert!(event::events_by_type<entity::EntityDocked>().length() == 1);
+
+    station.share();
+    ship.share();
+    ts::return_shared(acl);
+    ts::return_shared(registry);
+    scenario.end();
 }
 
 #[test]
