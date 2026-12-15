@@ -40,9 +40,9 @@ upgrade-capability = "0xc72882d6cf4d99f05359e17f4c847656eb3ff126245cebe94aac9430
 
 [published.uat]
 chain-id = "4c78adac"
-published-at = "0x5b8ec40c5b43ecaeb031e911bc4a3493f655112f48a9c51bd20d35872f493f79"
+published-at = "0xbc788ed0038d3a0b6e793ef6c0d64f6e5e2144b420ec0acb3d02fe587467fd68"
 original-id = "0x5b8ec40c5b43ecaeb031e911bc4a3493f655112f48a9c51bd20d35872f493f79"
-version = 1
-toolchain-version = "1.78.0"
+version = 2
+toolchain-version = "1.86.0"
 build-config = { flavor = "sui", edition = "2024" }
 upgrade-capability = "0x2dbe24623d225380f93abd1fc67cf448a19bd44ffbe1e269421874eba55b3645"

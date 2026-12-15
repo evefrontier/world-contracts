@@ -3,57 +3,57 @@
   "packages": {
     "core": {
       "originalId": "0x600b4d02b37238f9e688ce562259fda7544401e853fdb40814cc784190c5934c",
-      "publishedAt": "0x600b4d02b37238f9e688ce562259fda7544401e853fdb40814cc784190c5934c",
+      "publishedAt": "0x359637a954aaed0a415d8a0d00f0245e7024ca11e4c58dd855515195f9453a9c",
       "upgradeCap": "0xc61887365d26b4d2af6efe3eedc036ca1a4d7a06887d781c662d0591321a2a8c",
-      "version": 1
+      "version": 3
     },
     "character": {
       "originalId": "0x96cfb83e83b55b58a063a50d7a020f73cd40f674051ab5a8058b1aea537fb68f",
-      "publishedAt": "0x96cfb83e83b55b58a063a50d7a020f73cd40f674051ab5a8058b1aea537fb68f",
+      "publishedAt": "0x862f19523eaaa1770cccfcb1a2edf3bbc2cf0db5f350e004ee9197cac83c92e7",
       "upgradeCap": "0x6956218db4055c0f8461dc817a2ff2a3eb907c28ff8dbf1fbbd129b55a8595bc",
-      "version": 1
+      "version": 2
     },
     "metadata": {
       "originalId": "0x2a6006e9302256b4b7776d76c8d8f834086f2183b076d140c1497c93b9103767",
-      "publishedAt": "0x2a6006e9302256b4b7776d76c8d8f834086f2183b076d140c1497c93b9103767",
+      "publishedAt": "0x80000f7cce85743c5cd42cc70cce7c0a70d8215acb6ccf04fd40a31de319b8a8",
       "upgradeCap": "0xac570a413b5572d4e5bcfa8156f5adfab55dabe45178cfab09a16ef390f6f021",
-      "version": 1
+      "version": 2
     },
     "creation": {
       "originalId": "0x5a130a083b17ca9648d0df59f1b6dec20aea78221ff823593aa5ef91cfbb0b04",
-      "publishedAt": "0x5a130a083b17ca9648d0df59f1b6dec20aea78221ff823593aa5ef91cfbb0b04",
+      "publishedAt": "0x824b2f248b448e2a103b71d3ca401fefd64675be8622e0a286c3c04e3daccded",
       "upgradeCap": "0x87b113f3a3cb6225f4a05d636c237701e84ba40d42fb931a9a5479c5f378c13b",
-      "version": 1
+      "version": 2
     },
     "variant": {
       "originalId": "0x6681e67c25d2b3cbcef241c3b85f168f3dfaa6b94606c8d3641a1fdeaead1e6c",
-      "publishedAt": "0x6681e67c25d2b3cbcef241c3b85f168f3dfaa6b94606c8d3641a1fdeaead1e6c",
+      "publishedAt": "0x711dabef6983c5489b4032150919e3a0014f12d16c95bc5ed1f423a88e7dc786",
       "upgradeCap": "0x90a3580c0d40a0c5698d5631aa0721e6f6542b31f6348d74290ed540035ac29d",
-      "version": 1
+      "version": 2
     },
     "power": {
       "originalId": "0xc2cf4e617aded73cfd83a00cae7078809f47107dedffb0864503a49cd9bac763",
-      "publishedAt": "0xc2cf4e617aded73cfd83a00cae7078809f47107dedffb0864503a49cd9bac763",
+      "publishedAt": "0x7fb4526a7c24b90edaf712163716601f25bcdd453c78f8213597e48100c76bb9",
       "upgradeCap": "0xd73e28518432edc79344bd01ec543e8ccffc128b0f08dbcb202641609aa29fda",
-      "version": 1
+      "version": 2
     },
     "inventory": {
       "originalId": "0xe31cf3788af8a7a6bce73028bffed4a27f6160c41b274a5abc6efd19913b50ba",
-      "publishedAt": "0xe31cf3788af8a7a6bce73028bffed4a27f6160c41b274a5abc6efd19913b50ba",
+      "publishedAt": "0xbbf4573f273cc223087b7bf6568a0cf9c781e643ac1470067df40ea50f5c4d56",
       "upgradeCap": "0x2e983c2433a6e08862dabaf1e0c148b41a30e875ada48ee7eccaff750ff80492",
-      "version": 1
+      "version": 2
     },
     "generic_module": {
       "originalId": "0x17b62b46dfb266b7ffba1e783a91550b6526746377afa3721e6a7fb9eca18201",
-      "publishedAt": "0x17b62b46dfb266b7ffba1e783a91550b6526746377afa3721e6a7fb9eca18201",
+      "publishedAt": "0x4ad2a7fdd270a86517d045f021d546df2e8b958b1561a0f6d74b278c32182074",
       "upgradeCap": "0xe30055b3a67d8f6990148a2deef0a2421adbb1c7d5017ac81ae19744164c7db7",
-      "version": 1
+      "version": 2
     },
     "killmail": {
       "originalId": "0x5b8ec40c5b43ecaeb031e911bc4a3493f655112f48a9c51bd20d35872f493f79",
-      "publishedAt": "0x5b8ec40c5b43ecaeb031e911bc4a3493f655112f48a9c51bd20d35872f493f79",
+      "publishedAt": "0xbc788ed0038d3a0b6e793ef6c0d64f6e5e2144b420ec0acb3d02fe587467fd68",
       "upgradeCap": "0x2dbe24623d225380f93abd1fc67cf448a19bd44ffbe1e269421874eba55b3645",
-      "version": 1
+      "version": 2
     }
   },
   "sharedObjects": {
