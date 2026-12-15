@@ -9,7 +9,7 @@ Sui Move smart contracts for EVE Frontier, built on the modular **Entity / Compo
 | [`sdk/world-sdk/`](sdk/world-sdk/) | TypeScript SDK ([`README`](sdk/world-sdk/README.md)) |
 | [`scripts/`](scripts/) | Deploy, MVR and CI helpers |
 | [`docker/`](docker/) | Release, integration and localnet snapshot images ([`README`](docker/README.md)) |
-| [`deployments/<env>/`](deployments/) | Deployment records (`world.json`) per environment |
+| [`deployments/<env>/`](deployments/) | Deployment records per environment: `world.json`, and `release.json` for the release it runs ([which release is where](docs/releasing.md#which-release-runs-where)) |
 | [`docs/`](docs/) | ADRs, [Move conventions](docs/move-conventions.md), [release process](docs/releasing.md) |
 
 The v0 `world::` assembly model is no longer on `main`; its final state is tagged [`v0`](https://github.com/evefrontier/world-contracts/tree/v0).

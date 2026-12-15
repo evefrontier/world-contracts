@@ -21,6 +21,7 @@ node_modules/
 deployments/**
 !deployments/*/
 !deployments/*/world.json
+!deployments/*/release.json
 deployments/localnet/world.json
 .env
 

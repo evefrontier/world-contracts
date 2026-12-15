@@ -147,12 +147,22 @@ jobs:
           DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           IMAGE_TAG: ${{ inputs.image_tag }}
+          IMAGE: ${{ steps.cfg.outputs.image }}
         run: |
+          # Record which release the env now runs; only a deploy that finished
+          # changes it. The image's revision label is the commit it was built from.
+          if [[ "$DEPLOY_OUTCOME" == "success" ]]; then
+            revision=$(docker image inspect "$IMAGE" \
+              --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)
+            scripts/release-record.sh record "${{ inputs.env }}" currency "$IMAGE_TAG" "${{ inputs.mode }}" \
+              "${revision:-${{ github.sha }}}" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A \
             'contracts/currency/Published.toml' \
-            "deployments/${{ inputs.env }}/world.json"
+            "deployments/${{ inputs.env }}/world.json" \
+            "deployments/${{ inputs.env }}/release.json"
           if git diff --cached --quiet; then
             echo "No record changes to commit."
             exit 0
@@ -174,3 +184,8 @@ jobs:
             --title "$title" \
             --body "$body" \
             || echo "PR creation blocked; open one from: https://github.com/${{ github.repository }}/compare/${GITHUB_REF_NAME}...${branch}?expand=1"
+
+      - name: Summarize deployed releases
+        if: ${{ always() && steps.deploy.outcome != 'skipped' }}
+        run: |
+          { echo "### Deployed releases"; echo; scripts/release-record.sh table; } >> "$GITHUB_STEP_SUMMARY"
