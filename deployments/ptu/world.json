@@ -5,55 +5,109 @@
       "originalId": "0x1bb624df01335e1018222904685fed042ebb71c1851584f631ff8f570997760e",
       "publishedAt": "0x1bb624df01335e1018222904685fed042ebb71c1851584f631ff8f570997760e",
       "upgradeCap": "0xfb19f03b1cf3689c0ddf99cadb40e99b3e03f1675c47ac9c924ab0242c3b187c",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "34c27940434ab54eb9a47da7f475b38c879f4ff2",
+        "deployedAt": "2026-12-09T15:58:15Z"
+      }
     },
     "character": {
       "originalId": "0x181191ce2a8c3a004acce3bef5fde5d2b81427d0bead57c802cf91ee89581a0b",
       "publishedAt": "0x181191ce2a8c3a004acce3bef5fde5d2b81427d0bead57c802cf91ee89581a0b",
       "upgradeCap": "0x29d399ef2cd0319b7bc055bedf4f18a4031385c82c3b4c0b1a4af23cff11a803",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "34c27940434ab54eb9a47da7f475b38c879f4ff2",
+        "deployedAt": "2026-12-09T15:58:15Z"
+      }
     },
     "metadata": {
       "originalId": "0x169720e92e3f0e240241008d71dc93816365ade81497ae180335a53ed49f9381",
       "publishedAt": "0x169720e92e3f0e240241008d71dc93816365ade81497ae180335a53ed49f9381",
       "upgradeCap": "0x86b004bac67614e537d713d262656be55827f7a4aa320aec6f248445ea2656ec",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "34c27940434ab54eb9a47da7f475b38c879f4ff2",
+        "deployedAt": "2026-12-09T15:58:15Z"
+      }
     },
     "creation": {
       "originalId": "0x7d0bfdb959ea48d4526381588a270acb6fc4da9f41eed8a34ac2e37d0b277b2c",
       "publishedAt": "0x7d0bfdb959ea48d4526381588a270acb6fc4da9f41eed8a34ac2e37d0b277b2c",
       "upgradeCap": "0xc97bffaca34f75b5c6cdde7725a0c834acc45abfdb111fd2fbfdb8b6e44942f3",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "34c27940434ab54eb9a47da7f475b38c879f4ff2",
+        "deployedAt": "2026-12-09T15:58:15Z"
+      }
     },
     "variant": {
       "originalId": "0x9cd52472a40b233f5e3c8b82861fe764a83ed96e3f9b6e63724e653f25c45f4e",
       "publishedAt": "0x9cd52472a40b233f5e3c8b82861fe764a83ed96e3f9b6e63724e653f25c45f4e",
       "upgradeCap": "0xa5441be9046b29f88eb9549d684d080e9b3abd8baf544be290276b528f2d0e8f",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "34c27940434ab54eb9a47da7f475b38c879f4ff2",
+        "deployedAt": "2026-12-09T15:58:15Z"
+      }
     },
     "power": {
       "originalId": "0x8ac9118e07d21b396ea4babad219285bc4c733ef3634620dc9fbf39f0a43e8c1",
       "publishedAt": "0x8ac9118e07d21b396ea4babad219285bc4c733ef3634620dc9fbf39f0a43e8c1",
       "upgradeCap": "0x984c5c833b6f92a7c683768763b05e84906268f074a535dbe728102a0d1c656b",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "34c27940434ab54eb9a47da7f475b38c879f4ff2",
+        "deployedAt": "2026-12-09T15:58:15Z"
+      }
     },
     "inventory": {
       "originalId": "0xc686a190b3ff539ee365c6c69e2ae0ad2d5753bbe959eccf683a5740e981d39c",
       "publishedAt": "0xc686a190b3ff539ee365c6c69e2ae0ad2d5753bbe959eccf683a5740e981d39c",
       "upgradeCap": "0xecb4d71de55e0eb305f20b9a7f24dec1a91fc43b93415eaac0379ad15bcc12a9",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "34c27940434ab54eb9a47da7f475b38c879f4ff2",
+        "deployedAt": "2026-12-09T15:58:15Z"
+      }
     },
     "generic_module": {
       "originalId": "0x03b264ec8a1892b380a588e06ade8f1423e5a6f312ed307148751a5fb28f7464",
       "publishedAt": "0x03b264ec8a1892b380a588e06ade8f1423e5a6f312ed307148751a5fb28f7464",
       "upgradeCap": "0xbb73620022185416335ea08805a9368ab6398d22c6e8dca8496971c893438350",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "34c27940434ab54eb9a47da7f475b38c879f4ff2",
+        "deployedAt": "2026-12-09T15:58:15Z"
+      }
     },
     "killmail": {
       "originalId": "0xb73210da8aeeb9af73fa0e356c53014d797e287c76a0f126301e8adf4410694a",
       "publishedAt": "0xb73210da8aeeb9af73fa0e356c53014d797e287c76a0f126301e8adf4410694a",
       "upgradeCap": "0xc786d85d336414a76d128fec37fbbdcaa9909b9f3592d5e7a3e63a3247ae3748",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "34c27940434ab54eb9a47da7f475b38c879f4ff2",
+        "deployedAt": "2026-12-09T15:58:15Z"
+      }
     }
   },
   "sharedObjects": {

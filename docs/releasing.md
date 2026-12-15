@@ -75,6 +75,20 @@ After the deploy, the workflow opens a **`deploy(<env>): <image_tag>`** PR into 
 updated `contracts/*/Published.toml` and `deployments/<env>/world.json`. Review and merge it: those
 files are the record of what is on chain, and the next upgrade and the SDK presets read them.
 
+### Which release runs where
+
+The repo's **Deployments** section (and its environments page) shows each environment's latest release:
+the deployment's ref is the release tag, and its description sums up every package, e.g.
+`world 1.1.30 (core 1.1.31) · currency 1.1.27`.
+
+The record behind it is `packages.<pkg>.release` in `deployments/<env>/world.json`: tag, mode, commit
+and time. A deploy stamps it on each package whose on-chain version changed, so a single-package
+upgrade, or one that stopped partway, is recorded per package. To print every environment:
+
+```bash
+scripts/release-record.sh table
+```
+
 ### Typical flows
 
 - **Dev:** merge PRs → tag `dev-vX.Y.Z` → Release → Deploy/Upgrade World (`env: dev`, `mode: upgrade`) →

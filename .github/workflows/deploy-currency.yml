@@ -37,6 +37,7 @@ jobs:
     environment: ${{ inputs.env }}
     permissions:
       contents: write
+      deployments: write
       packages: read
       pull-requests: write
     steps:
@@ -128,6 +129,28 @@ jobs:
         if: always()
         run: docker rm -f "deploy-currency-${{ github.run_id }}-${{ github.run_attempt }}" 2>/dev/null || true
 
+      # Stamp the release on each package this run changed (packages.<pkg>.release
+      # in world.json). Runs after a failure too: an upgrade that stopped partway
+      # still moved some packages. The image's revision label is its commit.
+      - name: Record package releases
+        id: release
+        if: ${{ always() && steps.deploy.outcome != 'skipped' }}
+        env:
+          IMAGE: ${{ steps.cfg.outputs.image }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          TARGET_ENV: ${{ inputs.env }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          before="$(mktemp)"
+          git show "HEAD:deployments/$TARGET_ENV/world.json" > "$before"
+          revision=$(docker image inspect "$IMAGE" \
+            --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)
+          revision="${revision:-$GITHUB_SHA}"
+          changed=$(scripts/release-record.sh record "$TARGET_ENV" "$before" "$IMAGE_TAG" "$MODE" "$revision" | paste -sd, -)
+          echo "Packages now on $IMAGE_TAG: ${changed:-none}"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
       # A PR opened with GITHUB_TOKEN starts no workflows, so the required
       # checks would never report. Open it as the records GitHub App instead.
       - name: Mint records PR token
@@ -174,3 +197,40 @@ jobs:
             --title "$title" \
             --body "$body" \
             || echo "PR creation blocked; open one from: https://github.com/${{ github.repository }}/compare/${GITHUB_REF_NAME}...${branch}?expand=1"
+
+      # Show the release in the repo's Deployments section: a deployment of the
+      # release's git tag to this env, described with every package's release.
+      # The job's own deployment points at the branch, so this one is created
+      # after it and is the env's latest. Never fails the deploy.
+      - name: Publish release to GitHub Deployments
+        if: ${{ always() && steps.release.outputs.changed != '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          TARGET_ENV: ${{ inputs.env }}
+          REVISION: ${{ steps.release.outputs.revision }}
+          CHANGED: ${{ steps.release.outputs.changed }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+        run: |
+          # The release's git tag (v1.2.3 for image 1.2.3), else the image's commit.
+          ref="$REVISION"
+          for t in "v$IMAGE_TAG" "$IMAGE_TAG"; do
+            if git rev-parse -q --verify "refs/tags/$t" >/dev/null; then ref="$t"; break; fi
+          done
+          desc="$(scripts/release-record.sh summary "$TARGET_ENV" | cut -c1-140)"
+          id=$(jq -n --arg ref "$ref" --arg env "$TARGET_ENV" --arg desc "$desc" --arg pkgs "$CHANGED" \
+            '{ref: $ref, environment: $env, description: $desc, auto_merge: false, required_contexts: [],
+              production_environment: ($env == "live"), payload: {packages: ($pkgs | split(","))}}' \
+            | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - -q .id)
+          state=success
+          [[ "$DEPLOY_OUTCOME" == "success" ]] || state=failure
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
+            -f state="$state" -f description="$desc" -f environment="$TARGET_ENV" \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+          echo "Deployment $id: $ref → $TARGET_ENV ($desc)"
+
+      - name: Summarize deployed releases
+        if: ${{ always() && steps.deploy.outcome != 'skipped' }}
+        run: |
+          { echo "### Deployed releases"; echo; scripts/release-record.sh table; } >> "$GITHUB_STEP_SUMMARY"
