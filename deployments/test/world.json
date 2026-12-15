@@ -5,55 +5,118 @@
       "originalId": "0x166726fbe5f17c9aee617da7f6f62ad9c384cb48133f473742fa4f4aac533e7b",
       "publishedAt": "0x166726fbe5f17c9aee617da7f6f62ad9c384cb48133f473742fa4f4aac533e7b",
       "upgradeCap": "0x37a1d679dbf86fad5db99d817aacb38a9a0cbbb71e86769b49051d0a8b0f8388",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "74c63c41cb7f86c900b8f344606e6644f4034770",
+        "deployedAt": "2026-12-09T15:08:55Z",
+        "url": "https://github.com/evefrontier/world-contracts/pull/372"
+      }
     },
     "character": {
       "originalId": "0xb8c0a1cb870dd866a4dd48f962780a3550b6f6589cc7e3865bf87464ba9c48f9",
       "publishedAt": "0xb8c0a1cb870dd866a4dd48f962780a3550b6f6589cc7e3865bf87464ba9c48f9",
       "upgradeCap": "0x0a0ddb5417014c7e37b669b6397ac947fd5c2ac695f89fe5b6b51f488a5b9c4b",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "74c63c41cb7f86c900b8f344606e6644f4034770",
+        "deployedAt": "2026-12-09T15:08:55Z",
+        "url": "https://github.com/evefrontier/world-contracts/pull/372"
+      }
     },
     "metadata": {
       "originalId": "0xf24434615958a6e13889eb162274193466d10e57c43ed20cbe41048534574104",
       "publishedAt": "0xf24434615958a6e13889eb162274193466d10e57c43ed20cbe41048534574104",
       "upgradeCap": "0x7579b2b703c3fc6fc89dd3c4e6fe50e895f3bcffcf9e43a5492ebb4dddd9096c",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "74c63c41cb7f86c900b8f344606e6644f4034770",
+        "deployedAt": "2026-12-09T15:08:55Z",
+        "url": "https://github.com/evefrontier/world-contracts/pull/372"
+      }
     },
     "creation": {
       "originalId": "0xeb213e2031dfeacd99d6faf423e5e59a1ae999fc4c8d681162149499baec055a",
       "publishedAt": "0xeb213e2031dfeacd99d6faf423e5e59a1ae999fc4c8d681162149499baec055a",
       "upgradeCap": "0x4d883e7649bc0b3386b2e4e39b8f12f20a7fc2e384af2cf9d1af1e3cf51cb62c",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "74c63c41cb7f86c900b8f344606e6644f4034770",
+        "deployedAt": "2026-12-09T15:08:55Z",
+        "url": "https://github.com/evefrontier/world-contracts/pull/372"
+      }
     },
     "variant": {
       "originalId": "0x600c4e565c5ce204f13becff114d4c59a8013182f72ba323a48a25543021ec16",
       "publishedAt": "0x600c4e565c5ce204f13becff114d4c59a8013182f72ba323a48a25543021ec16",
       "upgradeCap": "0x1a994cb61b70332f38193870966267efad4b7a29ca57b9972bb40a6e94f55a8c",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "74c63c41cb7f86c900b8f344606e6644f4034770",
+        "deployedAt": "2026-12-09T15:08:55Z",
+        "url": "https://github.com/evefrontier/world-contracts/pull/372"
+      }
     },
     "power": {
       "originalId": "0xd3773d7c47e821e77d38c9eaa2f69912153596d03407bcabfe149f412b2ce4eb",
       "publishedAt": "0xd3773d7c47e821e77d38c9eaa2f69912153596d03407bcabfe149f412b2ce4eb",
       "upgradeCap": "0x12b3313923f7f53148cd59d1428e4ab78b72e2502b7a8059f068c10d586e6a2e",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "74c63c41cb7f86c900b8f344606e6644f4034770",
+        "deployedAt": "2026-12-09T15:08:55Z",
+        "url": "https://github.com/evefrontier/world-contracts/pull/372"
+      }
     },
     "inventory": {
       "originalId": "0x13e80d1cca248905909931c6e25484edbcc0bacd0ba4b81c0c60500e705211e8",
       "publishedAt": "0x13e80d1cca248905909931c6e25484edbcc0bacd0ba4b81c0c60500e705211e8",
       "upgradeCap": "0xd8dd8515a38d84eed4d88d3225c305a21a97907b16d30445b8a6796059eb2c46",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "74c63c41cb7f86c900b8f344606e6644f4034770",
+        "deployedAt": "2026-12-09T15:08:55Z",
+        "url": "https://github.com/evefrontier/world-contracts/pull/372"
+      }
     },
     "generic_module": {
       "originalId": "0xcd39f8979c7cd9d2f77d280e9487a10f1c9a1a1233612baf59d0bd3389049a66",
       "publishedAt": "0xcd39f8979c7cd9d2f77d280e9487a10f1c9a1a1233612baf59d0bd3389049a66",
       "upgradeCap": "0x31894637dab31ebbdbdad6b6da5b5dc4547f92a4220124d7d58dc69865902001",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "74c63c41cb7f86c900b8f344606e6644f4034770",
+        "deployedAt": "2026-12-09T15:08:55Z",
+        "url": "https://github.com/evefrontier/world-contracts/pull/372"
+      }
     },
     "killmail": {
       "originalId": "0xb8a9d6955c37c8ced7c56b5f2d163f4cca44f0a0af83d3aa7eb1b8d57de4c3e1",
       "publishedAt": "0xb8a9d6955c37c8ced7c56b5f2d163f4cca44f0a0af83d3aa7eb1b8d57de4c3e1",
       "upgradeCap": "0xc72882d6cf4d99f05359e17f4c847656eb3ff126245cebe94aac9430ceb8ebb2",
-      "version": 1
+      "version": 1,
+      "release": {
+        "tag": "1.1.26",
+        "mode": "deploy",
+        "commit": "74c63c41cb7f86c900b8f344606e6644f4034770",
+        "deployedAt": "2026-12-09T15:08:55Z",
+        "url": "https://github.com/evefrontier/world-contracts/pull/372"
+      }
     }
   },
   "sharedObjects": {

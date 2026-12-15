@@ -1,9 +1,0 @@
-{
-  "world": {
-    "tag": "1.1.26",
-    "mode": "deploy",
-    "commit": "34c27940434ab54eb9a47da7f475b38c879f4ff2",
-    "deployedAt": "2026-12-09T15:58:15Z",
-    "url": "https://github.com/evefrontier/world-contracts/pull/375"
-  }
-}

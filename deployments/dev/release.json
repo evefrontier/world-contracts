@@ -1,9 +1,0 @@
-{
-  "world": {
-    "tag": "1.1.30",
-    "mode": "upgrade",
-    "commit": "a9396debae220e72df01a0dae4da29588ef356aa",
-    "deployedAt": "2026-12-14T15:38:08Z",
-    "url": "https://github.com/evefrontier/world-contracts/actions/runs/49324213143"
-  }
-}

@@ -77,16 +77,17 @@ files are the record of what is on chain, and the next upgrade and the SDK prese
 
 ### Which release runs where
 
-A deploy that finishes also writes `deployments/<env>/release.json` in that PR: the image tag, mode,
-commit and time for `world` and `currency`, with a link to the run. Once the PR is merged, `main` shows
-what each environment runs. To see every environment at once:
+The repo's **Deployments** section (and its environments page) shows each environment's latest release:
+the deployment's ref is the release tag, and its description sums up every package, e.g.
+`world 1.1.30 (core 1.1.31) · currency 1.1.27`.
+
+The record behind it is `packages.<pkg>.release` in `deployments/<env>/world.json`: tag, mode, commit,
+time and run link. A deploy stamps it on each package whose on-chain version changed, so a single-package
+upgrade, or one that stopped partway, is recorded per package. To print every environment:
 
 ```bash
 scripts/release-record.sh table
 ```
-
-Each deploy run's summary shows the same table. A failed deploy leaves `release.json` unchanged:
-after finishing it by hand, record it with `scripts/release-record.sh record <env> <world|currency> <tag> <mode> <commit>`.
 
 ### Typical flows
 
