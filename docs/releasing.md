@@ -81,8 +81,8 @@ The repo's **Deployments** section (and its environments page) shows each enviro
 the deployment's ref is the release tag, and its description sums up every package, e.g.
 `world 1.1.30 (core 1.1.31) · currency 1.1.27`.
 
-The record behind it is `packages.<pkg>.release` in `deployments/<env>/world.json`: tag, mode, commit,
-time and run link. A deploy stamps it on each package whose on-chain version changed, so a single-package
+The record behind it is `packages.<pkg>.release` in `deployments/<env>/world.json`: tag, mode, commit
+and time. A deploy stamps it on each package whose on-chain version changed, so a single-package
 upgrade, or one that stopped partway, is recorded per package. To print every environment:
 
 ```bash

@@ -146,8 +146,7 @@ jobs:
           revision=$(docker image inspect "$IMAGE" \
             --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)
           revision="${revision:-$GITHUB_SHA}"
-          changed=$(scripts/release-record.sh record "$TARGET_ENV" "$before" "$IMAGE_TAG" "$MODE" "$revision" \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | paste -sd, -)
+          changed=$(scripts/release-record.sh record "$TARGET_ENV" "$before" "$IMAGE_TAG" "$MODE" "$revision" | paste -sd, -)
           echo "Packages now on $IMAGE_TAG: ${changed:-none}"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"

@@ -2,7 +2,7 @@
 # Which release each package runs, kept as packages.<pkg>.release in
 # deployments/<env>/world.json.
 #
-#   release-record.sh record <env> <before.json> <tag> <mode> <commit> [url]
+#   release-record.sh record <env> <before.json> <tag> <mode> <commit>
 #       Stamp the release on every package whose version or publishedAt differs
 #       from <before.json> (the env's world.json before the run). Prints them.
 #   release-record.sh summary <env>
@@ -18,17 +18,16 @@ ENVS=(dev test uat ptu live)
 world_json() { echo "$REPO_ROOT/deployments/$1/world.json"; }
 
 record() {
-    local env="$1" before="$2" tag="$3" mode="$4" commit="$5" url="${6:-}"
+    local env="$1" before="$2" tag="$3" mode="$4" commit="$5"
     local file tmp
     file="$(world_json "$env")"
     tmp="$(mktemp)"
     jq --slurpfile b "$before" --arg tag "$tag" --arg mode "$mode" --arg commit "$commit" \
-        --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$url" '
+        --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
         ($b[0].packages // {}) as $old
         | .packages |= with_entries(
             if ($old[.key].publishedAt != .value.publishedAt) or ($old[.key].version != .value.version)
-            then .value.release = {tag: $tag, mode: $mode, commit: $commit, deployedAt: $at,
-                                   url: (if $url == "" then null else $url end)}
+            then .value.release = {tag: $tag, mode: $mode, commit: $commit, deployedAt: $at}
             else . end)' "$file" > "$tmp"
     mv "$tmp" "$file"
     jq -rn --slurpfile b "$before" --slurpfile a "$file" '
@@ -69,7 +68,7 @@ table() {
 }
 
 case "${1:-}" in
-    record) shift; [[ $# -ge 5 ]] || { echo "usage: $0 record <env> <before.json> <tag> <mode> <commit> [url]" >&2; exit 1; }; record "$@" ;;
+    record) shift; [[ $# -ge 5 ]] || { echo "usage: $0 record <env> <before.json> <tag> <mode> <commit>" >&2; exit 1; }; record "$@" ;;
     summary) shift; summary "$1" ;;
     table) table ;;
     *) echo "usage: $0 record|summary|table ..." >&2; exit 1 ;;
