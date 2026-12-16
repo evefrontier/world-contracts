@@ -507,9 +507,9 @@ public fun add_bridge_in(batch: &mut BridgeInBatch, variant: &Variant, quantity:
 
 /// `game_item_to_chain_inventory` for every item in `batch` under one `BridgeIn`
 /// requirement. Every item must be in the entity's tenant and the rule's type
-/// and variant, and the rule's quantity bounds apply to the batch's total, so
-/// one requirement never admits more than one `game_item_to_chain_inventory`
-/// could. Pushes one sponsor, online and access requirement for the whole
+/// and variant, and meet the rule's min; the rule's max applies to the batch's
+/// total, so one requirement never admits more than one
+/// `game_item_to_chain_inventory` could, nor an item one would refuse. Pushes one sponsor, online and access requirement for the whole
 /// batch. Emits `ItemsMinted` in batches of at most `EVENT_BATCH_SIZE`. Aborts
 /// if `batch` is empty.
 public fun game_item_to_chain_inventory_batch(
@@ -521,11 +521,9 @@ public fun game_item_to_chain_inventory_batch(
     assert!(!keys.is_empty(), EEmptyBatch);
     let entity_id = entity.id();
     keys.do_ref!(|key| assert_tenant(entity, *key));
-    let mut total = 0;
-    quantities.do_ref!(|q| total = total + *q);
     let (requirement, mut frame, inv) = take(entity, req, bridge_in_permit());
     let module_id = module_id(&requirement);
-    enforce_batch_rule(&requirement, &keys, total);
+    enforce_bridge_batch_rule(&requirement, &keys, &quantities);
     inv
         .items
         .mint_batch(
@@ -547,8 +545,8 @@ public fun game_item_to_chain_inventory_batch(
 
 /// `chain_item_to_game_inventory` of `quantities[i]` of `keys[i]` for each `i`
 /// under one `BridgeOut` requirement. Every entry must be in the entity's
-/// tenant and the rule's type and variant, and the rule's quantity bounds apply
-/// to the batch's total. Pushes one sponsor, online and access requirement for
+/// tenant and the rule's type and variant, and meet the rule's min; the rule's
+/// max applies to the batch's total. Pushes one sponsor, online and access requirement for
 /// the whole batch. Emits `ItemsBurned` in batches of at most
 /// `EVENT_BATCH_SIZE`. Aborts if the vectors are empty or differ in length.
 public fun chain_item_to_game_inventory_batch(
@@ -561,11 +559,9 @@ public fun chain_item_to_game_inventory_batch(
     assert!(!keys.is_empty(), EEmptyBatch);
     let entity_id = entity.id();
     keys.do_ref!(|key| assert_tenant(entity, *key));
-    let mut total = 0;
-    quantities.do_ref!(|q| total = total + *q);
     let (requirement, mut frame, inv) = take(entity, req, bridge_out_permit());
     let module_id = module_id(&requirement);
-    enforce_batch_rule(&requirement, &keys, total);
+    enforce_bridge_batch_rule(&requirement, &keys, &quantities);
     inv.items.burn_batch(keys, quantities, entity_id, module_id, &mut inv.used, EVENT_BATCH_SIZE);
     frame.require(admin_service::sponsor_requirement());
     frame.require(online_requirement(entity, module_id));
@@ -849,6 +845,26 @@ fun enforce_batch_rule(requirement: &Requirement, keys: &vector<VariantKey>, tot
     );
     min_quantity.do!(|m| assert!(total >= m, EQuantityBelowMin));
     max_quantity.do!(|m| assert!(total <= m, EQuantityAboveMax));
+}
+
+/// The rule for a bridge batch: `enforce_batch_rule` on the total, plus the
+/// rule's min on every entry. Each entry is one item bridged, so a min on the
+/// total alone would let many small items through that one bridge call refuses.
+fun enforce_bridge_batch_rule(
+    requirement: &Requirement,
+    keys: &vector<VariantKey>,
+    quantities: &vector<u64>,
+) {
+    let mut total = 0;
+    quantities.do_ref!(|quantity| total = total + *quantity);
+    enforce_batch_rule(requirement, keys, total);
+    // Skip type_id and variant_id to reach min_quantity.
+    let mut bytes = bcs::new(requirement.data());
+    bytes.peel_option_u64();
+    bytes.peel_option_u64();
+    bytes
+        .peel_option_u64()
+        .do!(|min| quantities.do_ref!(|quantity| assert!(*quantity >= min, EQuantityBelowMin)));
 }
 
 /// Abort unless `key` is in the entity's tenant.

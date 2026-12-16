@@ -3335,6 +3335,97 @@ fun bridge_out_batch_total_over_rule_max_aborts() {
     abort
 }
 
+/// The rule's min applies to every entry: small items can't add up to it.
+#[test, expected_failure(abort_code = inventory::EQuantityBelowMin)]
+fun bridge_in_batch_entry_under_rule_min_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let any = option::none();
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_in_large",
+        inventory::bridge_in_requirement(MODULE_ID, any, any, option::some(4), any),
+    );
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_in_large",
+        vector[fuel_id, fuel_id, fuel_id, fuel_id],
+        vector[1, 1, 1, 1],
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = inventory::EQuantityBelowMin)]
+fun bridge_out_batch_entry_under_rule_min_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let any = option::none();
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_out_large",
+        inventory::bridge_out_requirement(MODULE_ID, any, any, option::some(4), any),
+    );
+    bridge_out_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_out_large",
+        vector[FUEL, FUEL, FUEL, FUEL],
+        vector[1, 1, 1, 1],
+    );
+
+    abort
+}
+
+/// Every entry at the rule's min bridges, in both directions.
+#[test]
+fun bridge_batch_entries_at_rule_min_succeed() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario); // FUEL 10, used 20
+    let any = option::none();
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_in_large",
+        inventory::bridge_in_requirement(MODULE_ID, any, any, option::some(4), any),
+    );
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_out_large",
+        inventory::bridge_out_requirement(MODULE_ID, any, any, option::some(4), any),
+    );
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_in_large",
+        vector[fuel_id, fuel_id],
+        vector[4, 4],
+    );
+    bridge_out_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_out_large",
+        vector[FUEL, FUEL],
+        vector[4, 4],
+    );
+
+    ts::next_tx(&mut scenario, OWNER);
+    let e = ts::take_shared_by_id<Entity>(&scenario, e_id);
+    assert!(inv(&e).items().balance(key_of(FUEL)) == 10);
+    ts::return_shared(e);
+    scenario.end();
+}
+
 /// Every entry must pass the rule's type, not just the first.
 #[test, expected_failure(abort_code = inventory::EItemTypeNotAllowed)]
 fun bridge_in_batch_entry_wrong_type_aborts() {
