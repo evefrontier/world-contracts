@@ -267,16 +267,15 @@ public(package) fun mint(
     component_id: u64,
     used: &mut u64,
 ) {
-    assert_quantity(quantity, decimals);
-    let balance_after = add_balance(bag, key, quantity, unit_volume, decimals, used);
-    event::emit(ItemMinted {
+    let BridgedBalance { key, quantity, balance_after, used_after } = mint_balance(
+        bag,
         key,
         quantity,
-        entity_id,
-        component_id,
-        balance_after,
-        used_after: *used,
-    });
+        unit_volume,
+        decimals,
+        used,
+    );
+    event::emit(ItemMinted { key, quantity, entity_id, component_id, balance_after, used_after });
 }
 
 /// Burn `quantity` of `key` from `bag`, removing it from existence.
@@ -288,15 +287,13 @@ public(package) fun burn(
     component_id: u64,
     used: &mut u64,
 ) {
-    let (balance_after, _, _) = subtract_balance(bag, key, quantity, used);
-    event::emit(ItemBurned {
+    let BridgedBalance { key, quantity, balance_after, used_after } = burn_balance(
+        bag,
         key,
         quantity,
-        entity_id,
-        component_id,
-        balance_after,
-        used_after: *used,
-    });
+        used,
+    );
+    event::emit(ItemBurned { key, quantity, entity_id, component_id, balance_after, used_after });
 }
 
 /// Mint `quantities[i]` of `keys[i]`, sized by `unit_volumes[i]` and
@@ -318,10 +315,9 @@ public(package) fun mint_batch(
     let mut entries = vector[];
     let mut batch_index = 0;
     count.do!(|i| {
-        let (key, quantity) = (keys[i], quantities[i]);
-        assert_quantity(quantity, decimals[i]);
-        let balance_after = add_balance(bag, key, quantity, unit_volumes[i], decimals[i], used);
-        entries.push_back(BridgedBalance { key, quantity, balance_after, used_after: *used });
+        entries.push_back(
+            mint_balance(bag, keys[i], quantities[i], unit_volumes[i], decimals[i], used),
+        );
         if (entries.length() == batch_size || i + 1 == count) {
             event::emit(ItemsMinted {
                 entity_id,
@@ -353,9 +349,7 @@ public(package) fun burn_batch(
     let mut entries = vector[];
     let mut batch_index = 0;
     count.do!(|i| {
-        let (key, quantity) = (keys[i], quantities[i]);
-        let (balance_after, _, _) = subtract_balance(bag, key, quantity, used);
-        entries.push_back(BridgedBalance { key, quantity, balance_after, used_after: *used });
+        entries.push_back(burn_balance(bag, keys[i], quantities[i], used));
         if (entries.length() == batch_size || i + 1 == count) {
             event::emit(ItemsBurned {
                 entity_id,
@@ -568,6 +562,31 @@ fun take_item(
     let item = Item { id: object::new(ctx), key, quantity, unit_volume, decimals, source };
     let transit_id = object::id(&item);
     (item, MovedBalance { key, quantity, transit_id, balance_after, used_after: *used })
+}
+
+/// Mint into the `key` stack; the shared core of `mint` and `mint_batch`.
+fun mint_balance(
+    bag: &mut ItemBag,
+    key: VariantKey,
+    quantity: u64,
+    unit_volume: u64,
+    decimals: u8,
+    used: &mut u64,
+): BridgedBalance {
+    assert_quantity(quantity, decimals);
+    let balance_after = add_balance(bag, key, quantity, unit_volume, decimals, used);
+    BridgedBalance { key, quantity, balance_after, used_after: *used }
+}
+
+/// Burn from the `key` stack; the shared core of `burn` and `burn_batch`.
+fun burn_balance(
+    bag: &mut ItemBag,
+    key: VariantKey,
+    quantity: u64,
+    used: &mut u64,
+): BridgedBalance {
+    let (balance_after, _, _) = subtract_balance(bag, key, quantity, used);
+    BridgedBalance { key, quantity, balance_after, used_after: *used }
 }
 
 /// Add to the `key` stack, re-rounding its volume into `used`. Returns the new quantity.
