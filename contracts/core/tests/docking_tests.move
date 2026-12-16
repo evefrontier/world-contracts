@@ -13,7 +13,7 @@ use core::{
     test_helpers::{setup, take_acl, take_registry, claim}
 };
 use std::string::{Self, String};
-use sui::test_scenario::{Self as ts, Scenario};
+use sui::{event, test_scenario::{Self as ts, Scenario}};
 
 const ADMIN: address = @0xA;
 const OWNER: address = @0xB;
@@ -211,6 +211,32 @@ fun owner_docks_with_cap() {
     ts::return_shared(station);
 
     assert_docked(&mut scenario, station_id, ship_id);
+    scenario.end();
+}
+
+#[test]
+fun dock_action_emits_entity_docked() {
+    let mut scenario = ts::begin(ADMIN);
+    let (station_id, ship_id) = station_and_ship(&mut scenario);
+
+    next_tx_sponsored(&mut scenario, OWNER);
+    let mut station = ts::take_shared_by_id<Entity>(&scenario, station_id);
+    let mut ship = ts::take_shared_by_id<Entity>(&scenario, ship_id);
+    let acl = take_acl(&scenario);
+    let cap = ts::take_from_sender<AccessCap>(&scenario);
+    let mut req = start_dock(&mut station, &mut ship, scenario.ctx());
+    access::verify_owner(&station, &mut req, &cap);
+    finish(&mut station, req, &acl, scenario.ctx());
+
+    let docked = event::events_by_type<entity::EntityDocked>();
+    assert!(docked.length() == 1);
+    let (target_id, chaser_id) = docked[0].entity_docked_fields();
+    assert!(target_id == station_id && chaser_id == ship_id);
+
+    ts::return_to_sender(&scenario, cap);
+    ts::return_shared(acl);
+    ts::return_shared(ship);
+    ts::return_shared(station);
     scenario.end();
 }
 

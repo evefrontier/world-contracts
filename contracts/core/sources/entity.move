@@ -122,6 +122,19 @@ public struct EntityDeleted has copy, drop {
     key: EntityKey,
 }
 
+/// `chaser_id` docked at `target_id`. Emitted by `dock` and by the "dock" action
+/// (`docking::dock`).
+public struct EntityDocked has copy, drop {
+    target_id: ID,
+    chaser_id: ID,
+}
+
+/// `chaser_id` undocked from `target_id`. Emitted by `undock`.
+public struct EntityUndocked has copy, drop {
+    target_id: ID,
+    chaser_id: ID,
+}
+
 // === Public Functions ===
 
 /// Claim an entity with a deterministic ID derived from `id + tenant`. The same
@@ -532,6 +545,7 @@ public fun undock(target: &mut Entity, chaser: &mut Entity): (Request, Request) 
     target_docked.remove(&chaser_id);
     let chaser_docked: &mut VecSet<ID> = df::borrow_mut(&mut chaser.id, DockedEntitiesKey());
     chaser_docked.remove(&target_id);
+    event::emit(EntityUndocked { target_id, chaser_id });
     target.lock();
     chaser.lock();
     (
@@ -645,6 +659,7 @@ public(package) fun record_dock(target: &mut Entity, chaser: &mut Entity) {
     target_docked.insert(chaser_id);
     let chaser_docked: &mut VecSet<ID> = df::borrow_mut(&mut chaser.id, DockedEntitiesKey());
     chaser_docked.insert(target_id);
+    event::emit(EntityDocked { target_id, chaser_id });
 }
 
 /// Leave the entity with no owner: its current cap goes stale.
@@ -705,4 +720,18 @@ fun unlock(entity: &mut Entity) {
 
 fun is_locked(entity: &Entity): bool {
     df::exists(&entity.id, InFlight())
+}
+
+// === Test Functions ===
+
+/// `(target_id, chaser_id)`.
+#[test_only]
+public fun entity_docked_fields(docked: &EntityDocked): (ID, ID) {
+    (docked.target_id, docked.chaser_id)
+}
+
+/// `(target_id, chaser_id)`.
+#[test_only]
+public fun entity_undocked_fields(undocked: &EntityUndocked): (ID, ID) {
+    (undocked.target_id, undocked.chaser_id)
 }
