@@ -3543,3 +3543,44 @@ fun bridge_out_batch_by_owner_without_sponsor_aborts() {
 
     abort
 }
+
+/// The batch still pushes the online requirement: an offline unit can't bridge in.
+#[test, expected_failure(abort_code = grid_load::ENoGrant)]
+fun bridge_in_batch_without_power_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    set_desired(&mut scenario, e_id, OWNER, false);
+    bridge_in_batch(&mut scenario, e_id, OWNER, b"bridge_in", vector[fuel_id], vector[1]);
+
+    abort
+}
+
+/// Nor bridge out.
+#[test, expected_failure(abort_code = grid_load::ENoGrant)]
+fun bridge_out_batch_without_power_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    set_desired(&mut scenario, e_id, OWNER, false);
+    bridge_out_batch(&mut scenario, e_id, OWNER, b"bridge_out", vector[FUEL], vector[1]);
+
+    abort
+}
+
+/// A zero entry aborts even when the batch total is non-zero.
+#[test, expected_failure(abort_code = item::EZeroQuantity)]
+fun bridge_in_batch_zero_entry_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_in",
+        vector[fuel_id, fuel_id],
+        vector[4, 0],
+    );
+
+    abort
+}
