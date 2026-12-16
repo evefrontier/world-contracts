@@ -481,6 +481,12 @@ fun full_moved_batch_fits_the_event_size_limit() {
 }
 
 #[test]
+fun full_bridged_batch_fits_the_event_size_limit() {
+    let size = item::full_bridged_batch_bcs_size(inventory::inventory::event_batch_size());
+    assert!(size < 256_000);
+}
+
+#[test]
 fun stack_volume_per_kg_and_per_item() {
     // 12.5 kg at 1/8000 m³ per kg (density 8,000 kg/m³) is 0.0015625 m³.
     assert!(item::stack_volume(125_000, 12_500_000_000, 9) == 1_562_500);
