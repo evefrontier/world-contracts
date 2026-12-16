@@ -27,12 +27,16 @@ import {
   installGenerator,
   POWER_SCALE,
 } from '../packages/power.js'
-import { MASS_UNIT, variantKey } from '../packages/variant.js'
+import {
+  deriveVariantId,
+  MASS_UNIT,
+  registerVariant,
+  variantKey,
+} from '../packages/variant.js'
 import { bringInventoryOnline, INVENTORY_FUEL } from './bring-online.js'
 import {
   expectSuccess,
   fuelVariant,
-  itemVariant,
   loadLocalnetWorld,
   mintAccessCap,
   requirePackage,
@@ -45,9 +49,19 @@ import {
 const MODULE_ID = 0x51n
 const TENANT = 'gasbench-t1'
 const QUANTITIES = [9n, 9n, 9n, 49n, 7n, 9n, 110n, 232n]
+/** Item `i`'s quantity: the testnet tx's quantities, repeated. */
+const qty = (i: number) => QUANTITIES[i % QUANTITIES.length]
+/** Batch sizes to measure, e.g. `BENCH_SIZES=50,100,128`. */
+const SIZES = (process.env.BENCH_SIZES ?? '1,2,3,4,5,6,7,8')
+  .split(',')
+  .map(Number)
+const MAX_SIZE = Math.max(...SIZES)
 const EXTRA_MODULES = 95
 const EXTRA_BAYS = 13
 const EXTRA_GENERATORS = 2
+/** Setup txs run near the estimate's edge (the grid settles over more time on
+ * execution), so give them room. */
+const SETUP_BUDGET = 10_000_000_000n
 
 interface Gas {
   computation: number
@@ -86,7 +100,7 @@ function singlesIn(
     const req = interact(tx, config, e, 'bridge_in')
     gameItemToChain(tx, config, e, req, cap, {
       variant,
-      quantity: QUANTITIES[i],
+      quantity: qty(i),
     })
     completeRequest(tx, config, e, req)
   })
@@ -110,7 +124,7 @@ function batchIn(
   variants.forEach((variant, i) => {
     tx.moveCall({
       target: `${inventory}::inventory::add_bridge_in`,
-      arguments: [batch, tx.object(variant), tx.pure.u64(QUANTITIES[i])],
+      arguments: [batch, tx.object(variant), tx.pure.u64(qty(i))],
     })
   })
   const req = interact(tx, config, e, 'bridge_in')
@@ -135,7 +149,7 @@ function singlesOut(
     const req = interact(tx, config, e, 'bridge_out')
     chainItemToGame(tx, config, e, req, cap, {
       key: { tenant: TENANT, typeId, variantId: 0n },
-      quantity: QUANTITIES[i],
+      quantity: qty(i),
     })
     completeRequest(tx, config, e, req)
   })
@@ -166,7 +180,10 @@ function batchOut(
       e,
       req,
       keyVec,
-      tx.pure.vector('u64', QUANTITIES.slice(0, typeIds.length)),
+      tx.pure.vector(
+        'u64',
+        typeIds.map((_, i) => qty(i)),
+      ),
     ],
   })
   finishBridge(tx, config, e, req, cap)
@@ -184,6 +201,42 @@ function finishBridge(
   assertOnline(tx, config, e, req)
   satisfyAccess(tx, config, e, req, cap)
   completeRequest(tx, config, e, req)
+}
+
+/** Units variants for `typeIds` in `TENANT`, registering the missing ones 32 per tx. */
+async function itemVariants(
+  client: WorldClient,
+  config: WorldConfig,
+  typeIds: bigint[],
+): Promise<string[]> {
+  const keys = typeIds.map((typeId) => ({
+    tenant: TENANT,
+    typeId,
+    variantId: 0n,
+  }))
+  const ids = keys.map((key) => deriveVariantId(config, key))
+  const exists = await Promise.all(
+    ids.map((objectId) =>
+      client
+        .getObject({ objectId })
+        .then(() => true)
+        .catch(() => false),
+    ),
+  )
+  const missing = keys.filter((_, i) => !exists[i])
+  for (let start = 0; start < missing.length; start += 32) {
+    const tx = new Transaction()
+    for (const key of missing.slice(start, start + 32)) {
+      registerVariant(tx, config, {
+        key,
+        kind: 'units',
+        unitVolume: 1_000n,
+        values: [],
+      })
+    }
+    await expectSuccess(client, tx)
+  }
+  return ids
 }
 
 /** Grow the grid to the testnet unit's shape. The owner cap fuels the bays. */
@@ -224,6 +277,7 @@ async function scaleGrid(
     })
     verifyAdmin(tx, config, request)
     completeRequest(tx, config, e, request)
+    tx.setGasBudget(SETUP_BUDGET)
     await expectSuccess(client, tx)
   }
 
@@ -246,6 +300,7 @@ async function scaleGrid(
       online: true,
     })
   }
+  tx.setGasBudget(SETUP_BUDGET)
   await expectSuccess(client, tx)
 
   const fuel = await fuelVariant(client, config, {
@@ -264,6 +319,7 @@ async function scaleGrid(
     })
     completeRequest(fuelTx, config, fe, req)
   }
+  fuelTx.setGasBudget(SETUP_BUDGET)
   await expectSuccess(client, fuelTx)
 }
 
@@ -313,54 +369,68 @@ describe('bridge batch gas (localnet bench)', () => {
     await scaleGrid(client, config, entityId, capId)
 
     // `held` stacks exist before measuring; `fresh` ones are created by it.
-    const heldTypes = QUANTITIES.map((_, i) => 98_000n + BigInt(i))
-    const freshTypes = QUANTITIES.map((_, i) => 99_000n + BigInt(i))
-    const variantsOf = (types: bigint[]) =>
-      Promise.all(
-        types.map((typeId) =>
-          itemVariant(client, config, {
-            tenant: TENANT,
-            typeId,
-            unitVolume: 1_000n,
-          }),
-        ),
-      )
-    const held = await variantsOf(heldTypes)
-    const fresh = await variantsOf(freshTypes)
+    const typesFrom = (base: bigint) =>
+      Array.from({ length: MAX_SIZE }, (_, i) => base + BigInt(i))
+    const heldTypes = typesFrom(98_000n)
+    const freshTypes = typesFrom(99_000n)
+    const held = await itemVariants(client, config, heldTypes)
+    const fresh = await itemVariants(client, config, freshTypes)
 
     // Seed the held stacks with a real batch, which also proves it executes.
-    await expectSuccess(client, batchIn(config, entityId, capId, held))
+    const seedTx = batchIn(config, entityId, capId, held)
+    seedTx.setGasBudget(SETUP_BUDGET)
+    await expectSuccess(client, seedTx)
 
     const rows: Record<string, unknown>[] = []
     const row = async (label: string, tx: Transaction) => {
-      const g = await simulateGas(client, tx)
-      rows.push({
-        label,
-        computation: g.computation,
-        storage: g.storage,
-        rebate: g.rebate,
-        total: g.computation + g.storage - g.rebate,
-      })
+      try {
+        const g = await simulateGas(client, tx)
+        rows.push({
+          label,
+          computation: g.computation,
+          storage: g.storage,
+          rebate: g.rebate,
+          total: g.computation + g.storage - g.rebate,
+        })
+      } catch (error) {
+        rows.push({ label, error: String(error).slice(0, 200) })
+      }
     }
-    for (let n = 1; n <= QUANTITIES.length; n++) {
+    for (const n of SIZES) {
+      const ids = (list: string[]) => list.slice(0, n)
+      const types = (list: bigint[]) => list.slice(0, n)
       await row(
         `in held singles x${n}`,
-        singlesIn(config, entityId, capId, held.slice(0, n)),
+        singlesIn(config, entityId, capId, ids(held)),
       )
       await row(
         `in held batch x${n}`,
-        batchIn(config, entityId, capId, held.slice(0, n)),
+        batchIn(config, entityId, capId, ids(held)),
+      )
+      await row(
+        `in fresh singles x${n}`,
+        singlesIn(config, entityId, capId, ids(fresh)),
+      )
+      await row(
+        `in fresh batch x${n}`,
+        batchIn(config, entityId, capId, ids(fresh)),
+      )
+      await row(
+        `out singles x${n}`,
+        singlesOut(config, entityId, capId, types(heldTypes)),
+      )
+      await row(
+        `out batch x${n}`,
+        batchOut(config, entityId, capId, types(heldTypes)),
       )
     }
-    await row('in fresh singles x8', singlesIn(config, entityId, capId, fresh))
-    await row('in fresh batch x8', batchIn(config, entityId, capId, fresh))
-    await row('out singles x8', singlesOut(config, entityId, capId, heldTypes))
-    await row('out batch x8', batchOut(config, entityId, capId, heldTypes))
     console.table(rows)
     if (process.env.BENCH_OUT)
       writeFileSync(process.env.BENCH_OUT, JSON.stringify(rows))
 
     // The bridge-out batch also executes for real.
-    await expectSuccess(client, batchOut(config, entityId, capId, heldTypes))
+    const outTx = batchOut(config, entityId, capId, heldTypes)
+    outTx.setGasBudget(SETUP_BUDGET)
+    await expectSuccess(client, outTx)
   }, 900_000)
 })
