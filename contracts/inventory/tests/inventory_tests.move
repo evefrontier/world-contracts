@@ -3094,3 +3094,493 @@ fun uninstall_batch_by_non_admin_aborts() {
 
     abort
 }
+
+// === Batched bridge ===
+
+/// Owner signs a bridge-in of `quantities[i]` of the frozen variant
+/// `record_ids[i]` for each `i`, as one batch through `action`. The gas sponsor
+/// is `ADMIN`.
+fun bridge_in_batch(
+    scenario: &mut ts::Scenario,
+    e_id: ID,
+    owner: address,
+    action: vector<u8>,
+    record_ids: vector<ID>,
+    quantities: vector<u64>,
+) {
+    ensure_admin_sponsors(scenario);
+    next_tx_owner_signs_admin_pays(scenario, owner);
+    let mut e = ts::take_shared_by_id<Entity>(scenario, e_id);
+    let cap = ts::take_from_sender<AccessCap>(scenario);
+    let acl = take_acl(scenario);
+    // A returned immutable can't be taken again in the same tx, so take each
+    // record once even when the batch repeats it.
+    let mut unique = vector<ID>[];
+    record_ids.do_ref!(|id| if (!unique.contains(id)) unique.push_back(*id));
+    let records = unique.map_ref!(|id| ts::take_immutable_by_id<Variant>(scenario, *id));
+    let mut batch = inventory::new_bridge_in_batch();
+    record_ids.length().do!(|i| {
+        let (_, j) = unique.index_of(&record_ids[i]);
+        inventory::add_bridge_in(&mut batch, &records[j], quantities[i]);
+    });
+    records.destroy!(|record| ts::return_immutable(record));
+    let mut req = e.interact(string::utf8(action), scenario.ctx());
+    e.verify_owner(&mut req, &cap);
+    inventory::game_item_to_chain_inventory_batch(&mut e, &mut req, batch);
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+    let clock = clock::create_for_testing(scenario.ctx());
+    grid_load::assert_online(&mut e, &mut req, &clock);
+    access::verify_owner(&e, &mut req, &cap);
+    clock.destroy_for_testing();
+    e.complete_request(req);
+    ts::return_to_sender(scenario, cap);
+    ts::return_shared(acl);
+    ts::return_shared(e);
+}
+
+/// Owner signs a bridge-out of `quantities[i]` of `key_of(type_ids[i])` for each
+/// `i`, as one batch through `action`. The gas sponsor is `ADMIN`.
+fun bridge_out_batch(
+    scenario: &mut ts::Scenario,
+    e_id: ID,
+    owner: address,
+    action: vector<u8>,
+    type_ids: vector<u64>,
+    quantities: vector<u64>,
+) {
+    ensure_admin_sponsors(scenario);
+    next_tx_owner_signs_admin_pays(scenario, owner);
+    let mut e = ts::take_shared_by_id<Entity>(scenario, e_id);
+    let cap = ts::take_from_sender<AccessCap>(scenario);
+    let acl = take_acl(scenario);
+    let mut req = e.interact(string::utf8(action), scenario.ctx());
+    e.verify_owner(&mut req, &cap);
+    let keys = type_ids.map!(|type_id| key_of(type_id));
+    inventory::chain_item_to_game_inventory_batch(&mut e, &mut req, keys, quantities);
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+    let clock = clock::create_for_testing(scenario.ctx());
+    grid_load::assert_online(&mut e, &mut req, &clock);
+    access::verify_owner(&e, &mut req, &cap);
+    clock.destroy_for_testing();
+    e.complete_request(req);
+    ts::return_to_sender(scenario, cap);
+    ts::return_shared(acl);
+    ts::return_shared(e);
+}
+
+/// `owner` signs and pays: unlike `ts::next_tx`, this drops a sponsor carried
+/// over from an earlier sponsored tx.
+fun next_tx_owner_signs_and_pays(scenario: &mut ts::Scenario, owner: address) {
+    let epoch = scenario.ctx().epoch();
+    let timestamp = scenario.ctx().epoch_timestamp_ms();
+    let rgp = scenario.ctx().reference_gas_price();
+    let builder = ts::ctx_builder_from_sender(owner)
+        .set_epoch(epoch)
+        .set_epoch_timestamp(timestamp)
+        .set_reference_gas_price(rgp);
+    ts::next_with_context(scenario, builder);
+}
+
+/// A bridge batch entry is `(key_of(type_id), quantity, balance_after, used_after)`.
+fun assert_bridged(
+    entry: &item::BridgedBalance,
+    type_id: u64,
+    quantity: u64,
+    balance_after: u64,
+    used_after: u64,
+) {
+    let (key, q, bal, used) = item::bridged_balance_fields(entry);
+    assert!(key == key_of(type_id) && q == quantity);
+    assert!(bal == balance_after && used == used_after);
+}
+
+/// Owner adds action `name`: the owner check plus `item_req`.
+fun owner_enable_item_action(
+    scenario: &mut ts::Scenario,
+    e_id: ID,
+    name: vector<u8>,
+    item_req: Requirement,
+) {
+    owner_enable(
+        scenario,
+        e_id,
+        OWNER,
+        name,
+        action::new(vector[access_cap::owner_requirement(), item_req]),
+    );
+}
+
+#[test]
+fun batch_bridge_in_and_out_round_trip() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario); // FUEL 10, used 20
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    let lens_id = variant_for(&mut scenario, tenant(), LENS, VOL);
+
+    // A repeated variant is applied in order, so its `balance_after` steps up.
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_in",
+        vector[fuel_id, lens_id, fuel_id],
+        vector[5, 3, 2],
+    );
+    let minted = event::events_by_type<item::ItemsMinted>();
+    assert!(minted.length() == 1);
+    let (entity_id, component_id, batch_index, batch_count, entries) = item::items_minted_fields(
+        &minted[0],
+    );
+    assert!(entity_id == e_id && component_id == MODULE_ID);
+    assert!(batch_index == 0 && batch_count == 1 && entries.length() == 3);
+    assert_bridged(&entries[0], FUEL, 5, 15, 30);
+    assert_bridged(&entries[1], LENS, 3, 3, 36);
+    assert_bridged(&entries[2], FUEL, 2, 17, 40);
+    assert!(event::events_by_type<item::ItemMinted>().is_empty());
+
+    // Burning a whole stack drops it.
+    bridge_out_batch(&mut scenario, e_id, OWNER, b"bridge_out", vector[LENS, FUEL], vector[3, 7]);
+    let burned = event::events_by_type<item::ItemsBurned>();
+    assert!(burned.length() == 1);
+    let (entity_id, component_id, batch_index, batch_count, entries) = item::items_burned_fields(
+        &burned[0],
+    );
+    assert!(entity_id == e_id && component_id == MODULE_ID);
+    assert!(batch_index == 0 && batch_count == 1 && entries.length() == 2);
+    assert_bridged(&entries[0], LENS, 3, 0, 34);
+    assert_bridged(&entries[1], FUEL, 7, 10, 20);
+    assert!(event::events_by_type<item::ItemBurned>().is_empty());
+
+    ts::next_tx(&mut scenario, OWNER);
+    let e = ts::take_shared_by_id<Entity>(&scenario, e_id);
+    assert!(inv(&e).used() == 20);
+    assert!(inv(&e).items().balance(key_of(FUEL)) == 10);
+    assert!(inv(&e).items().balance_count() == 1);
+    ts::return_shared(e);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = inventory::EEmptyBatch)]
+fun bridge_in_batch_empty_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    bridge_in_batch(&mut scenario, e_id, OWNER, b"bridge_in", vector[], vector[]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = inventory::EEmptyBatch)]
+fun bridge_out_batch_empty_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    bridge_out_batch(&mut scenario, e_id, OWNER, b"bridge_out", vector[], vector[]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = inventory::EBatchLengthMismatch)]
+fun bridge_out_batch_length_mismatch_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    bridge_out_batch(&mut scenario, e_id, OWNER, b"bridge_out", vector[FUEL], vector[1, 1]);
+
+    abort
+}
+
+/// One requirement's max bounds the batch's total, even when every item fits.
+#[test, expected_failure(abort_code = inventory::EQuantityAboveMax)]
+fun bridge_in_batch_total_over_rule_max_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let any = option::none();
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_in_small",
+        inventory::bridge_in_requirement(MODULE_ID, any, any, any, option::some(5)),
+    );
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_in_small",
+        vector[fuel_id, fuel_id],
+        vector[3, 3],
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = inventory::EQuantityAboveMax)]
+fun bridge_out_batch_total_over_rule_max_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let any = option::none();
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_out_small",
+        inventory::bridge_out_requirement(MODULE_ID, any, any, any, option::some(5)),
+    );
+    bridge_out_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_out_small",
+        vector[FUEL, FUEL],
+        vector[3, 3],
+    );
+
+    abort
+}
+
+/// The rule's min applies to every entry: small items can't add up to it.
+#[test, expected_failure(abort_code = inventory::EQuantityBelowMin)]
+fun bridge_in_batch_entry_under_rule_min_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let any = option::none();
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_in_large",
+        inventory::bridge_in_requirement(MODULE_ID, any, any, option::some(4), any),
+    );
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_in_large",
+        vector[fuel_id, fuel_id, fuel_id, fuel_id],
+        vector[1, 1, 1, 1],
+    );
+
+    abort
+}
+
+#[test, expected_failure(abort_code = inventory::EQuantityBelowMin)]
+fun bridge_out_batch_entry_under_rule_min_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let any = option::none();
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_out_large",
+        inventory::bridge_out_requirement(MODULE_ID, any, any, option::some(4), any),
+    );
+    bridge_out_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_out_large",
+        vector[FUEL, FUEL, FUEL, FUEL],
+        vector[1, 1, 1, 1],
+    );
+
+    abort
+}
+
+/// Every entry at the rule's min bridges, in both directions.
+#[test]
+fun bridge_batch_entries_at_rule_min_succeed() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario); // FUEL 10, used 20
+    let any = option::none();
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_in_large",
+        inventory::bridge_in_requirement(MODULE_ID, any, any, option::some(4), any),
+    );
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_out_large",
+        inventory::bridge_out_requirement(MODULE_ID, any, any, option::some(4), any),
+    );
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_in_large",
+        vector[fuel_id, fuel_id],
+        vector[4, 4],
+    );
+    bridge_out_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_out_large",
+        vector[FUEL, FUEL],
+        vector[4, 4],
+    );
+
+    ts::next_tx(&mut scenario, OWNER);
+    let e = ts::take_shared_by_id<Entity>(&scenario, e_id);
+    assert!(inv(&e).items().balance(key_of(FUEL)) == 10);
+    ts::return_shared(e);
+    scenario.end();
+}
+
+/// Every entry must pass the rule's type, not just the first.
+#[test, expected_failure(abort_code = inventory::EItemTypeNotAllowed)]
+fun bridge_in_batch_entry_wrong_type_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let any = option::none();
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_fuel",
+        inventory::bridge_in_requirement(MODULE_ID, option::some(FUEL), any, any, any),
+    );
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    let lens_id = variant_for(&mut scenario, tenant(), LENS, VOL);
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_fuel",
+        vector[fuel_id, lens_id],
+        vector[1, 1],
+    );
+
+    abort
+}
+
+/// A variant registered under another tenant cannot ride along in a batch.
+#[test, expected_failure(abort_code = inventory::EWrongTenant)]
+fun bridge_in_batch_other_tenant_variant_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    let other_id = variant_for(&mut scenario, string::utf8(b"OTHER"), FUEL, VOL);
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_in",
+        vector[fuel_id, other_id],
+        vector[1, 1],
+    );
+
+    abort
+}
+
+/// Capacity is checked against the whole batch: each entry fits on its own.
+#[test, expected_failure(abort_code = inventory::EOverCapacity)]
+fun bridge_in_batch_over_capacity_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario); // capacity 1000, used 20
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    let lens_id = variant_for(&mut scenario, tenant(), LENS, VOL);
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_in",
+        vector[fuel_id, lens_id],
+        vector[300, 300], // 20 + 600 + 600 > 1000
+    );
+
+    abort
+}
+
+/// Entries burn in order, so a repeated key cannot take more than the stack.
+#[test, expected_failure(abort_code = item::EInsufficientQuantity)]
+fun bridge_out_batch_over_balance_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    bridge_out_batch(&mut scenario, e_id, OWNER, b"bridge_out", vector[FUEL, FUEL], vector[6, 6]);
+
+    abort
+}
+
+#[test, expected_failure(abort_code = admin_service::EUnauthorizedSponsor)]
+fun bridge_in_batch_by_owner_without_sponsor_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+
+    next_tx_owner_signs_and_pays(&mut scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, e_id);
+    let cap = ts::take_from_sender<AccessCap>(&scenario);
+    let acl = take_acl(&scenario);
+    let fuel = ts::take_immutable_by_id<Variant>(&scenario, fuel_id);
+    let mut batch = inventory::new_bridge_in_batch();
+    inventory::add_bridge_in(&mut batch, &fuel, 1);
+    inventory::add_bridge_in(&mut batch, &fuel, 1);
+    let mut req = e.interact(string::utf8(b"bridge_in"), scenario.ctx());
+    e.verify_owner(&mut req, &cap);
+    inventory::game_item_to_chain_inventory_batch(&mut e, &mut req, batch);
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+
+    abort
+}
+
+#[test, expected_failure(abort_code = admin_service::EUnauthorizedSponsor)]
+fun bridge_out_batch_by_owner_without_sponsor_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+
+    next_tx_owner_signs_and_pays(&mut scenario, OWNER);
+    let mut e = ts::take_shared_by_id<Entity>(&scenario, e_id);
+    let cap = ts::take_from_sender<AccessCap>(&scenario);
+    let acl = take_acl(&scenario);
+    let mut req = e.interact(string::utf8(b"bridge_out"), scenario.ctx());
+    e.verify_owner(&mut req, &cap);
+    inventory::chain_item_to_game_inventory_batch(
+        &mut e,
+        &mut req,
+        vector[key_of(FUEL), key_of(FUEL)],
+        vector[1, 1],
+    );
+    admin_service::verify_sponsor(&mut req, &acl, scenario.ctx());
+
+    abort
+}
+
+/// The batch still pushes the online requirement: an offline unit can't bridge in.
+#[test, expected_failure(abort_code = grid_load::ENoGrant)]
+fun bridge_in_batch_without_power_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    set_desired(&mut scenario, e_id, OWNER, false);
+    bridge_in_batch(&mut scenario, e_id, OWNER, b"bridge_in", vector[fuel_id], vector[1]);
+
+    abort
+}
+
+/// Nor bridge out.
+#[test, expected_failure(abort_code = grid_load::ENoGrant)]
+fun bridge_out_batch_without_power_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    set_desired(&mut scenario, e_id, OWNER, false);
+    bridge_out_batch(&mut scenario, e_id, OWNER, b"bridge_out", vector[FUEL], vector[1]);
+
+    abort
+}
+
+/// A zero entry aborts even when the batch total is non-zero.
+#[test, expected_failure(abort_code = item::EZeroQuantity)]
+fun bridge_in_batch_zero_entry_aborts() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let fuel_id = variant_for(&mut scenario, tenant(), FUEL, VOL);
+    bridge_in_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_in",
+        vector[fuel_id, fuel_id],
+        vector[4, 0],
+    );
+
+    abort
+}

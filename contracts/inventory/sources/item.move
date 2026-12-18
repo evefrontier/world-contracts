@@ -161,6 +161,35 @@ public struct ItemsDeposited has copy, drop {
     items: vector<MovedBalance>,
 }
 
+/// One entry of a batched bridge, with the same meaning as the matching fields
+/// on `ItemMinted` / `ItemBurned`.
+public struct BridgedBalance has copy, drop {
+    key: VariantKey,
+    quantity: u64,
+    balance_after: u64,
+    used_after: u64,
+}
+
+/// One batch of a `mint_batch` (game to chain bridge), entries in input order.
+/// `batch_index` runs `0..batch_count`.
+public struct ItemsMinted has copy, drop {
+    entity_id: ID,
+    component_id: u64,
+    batch_index: u64,
+    batch_count: u64,
+    items: vector<BridgedBalance>,
+}
+
+/// One batch of a `burn_batch` (chain to game bridge), entries in input order.
+/// `batch_index` runs `0..batch_count`.
+public struct ItemsBurned has copy, drop {
+    entity_id: ID,
+    component_id: u64,
+    batch_index: u64,
+    batch_count: u64,
+    items: vector<BridgedBalance>,
+}
+
 // === View Functions ===
 
 public fun key(item: &Item): VariantKey {
@@ -238,16 +267,15 @@ public(package) fun mint(
     component_id: u64,
     used: &mut u64,
 ) {
-    assert_quantity(quantity, decimals);
-    let balance_after = add_balance(bag, key, quantity, unit_volume, decimals, used);
-    event::emit(ItemMinted {
+    let BridgedBalance { key, quantity, balance_after, used_after } = mint_balance(
+        bag,
         key,
         quantity,
-        entity_id,
-        component_id,
-        balance_after,
-        used_after: *used,
-    });
+        unit_volume,
+        decimals,
+        used,
+    );
+    event::emit(ItemMinted { key, quantity, entity_id, component_id, balance_after, used_after });
 }
 
 /// Burn `quantity` of `key` from `bag`, removing it from existence.
@@ -259,14 +287,80 @@ public(package) fun burn(
     component_id: u64,
     used: &mut u64,
 ) {
-    let (balance_after, _, _) = subtract_balance(bag, key, quantity, used);
-    event::emit(ItemBurned {
+    let BridgedBalance { key, quantity, balance_after, used_after } = burn_balance(
+        bag,
         key,
         quantity,
-        entity_id,
-        component_id,
-        balance_after,
-        used_after: *used,
+        used,
+    );
+    event::emit(ItemBurned { key, quantity, entity_id, component_id, balance_after, used_after });
+}
+
+/// Mint `quantities[i]` of `keys[i]`, sized by `unit_volumes[i]` and
+/// `decimals[i]`, for each `i` as `mint` would, listing them in `ItemsMinted`
+/// events of at most `batch_size` each. The vectors must be the same length.
+public(package) fun mint_batch(
+    bag: &mut ItemBag,
+    keys: vector<VariantKey>,
+    quantities: vector<u64>,
+    unit_volumes: vector<u64>,
+    decimals: vector<u8>,
+    entity_id: ID,
+    component_id: u64,
+    used: &mut u64,
+    batch_size: u64,
+) {
+    let count = keys.length();
+    let batch_count = count.div_ceil(batch_size);
+    let mut entries = vector[];
+    let mut batch_index = 0;
+    count.do!(|i| {
+        entries.push_back(
+            mint_balance(bag, keys[i], quantities[i], unit_volumes[i], decimals[i], used),
+        );
+        if (entries.length() == batch_size || i + 1 == count) {
+            event::emit(ItemsMinted {
+                entity_id,
+                component_id,
+                batch_index,
+                batch_count,
+                items: entries,
+            });
+            entries = vector[];
+            batch_index = batch_index + 1;
+        };
+    });
+}
+
+/// Burn `quantities[i]` of `keys[i]` for each `i` as `burn` would, listing them
+/// in `ItemsBurned` events of at most `batch_size` each. The vectors must be the
+/// same length.
+public(package) fun burn_batch(
+    bag: &mut ItemBag,
+    keys: vector<VariantKey>,
+    quantities: vector<u64>,
+    entity_id: ID,
+    component_id: u64,
+    used: &mut u64,
+    batch_size: u64,
+) {
+    let count = keys.length();
+    let batch_count = count.div_ceil(batch_size);
+    let mut entries = vector[];
+    let mut batch_index = 0;
+    count.do!(|i| {
+        entries.push_back(burn_balance(bag, keys[i], quantities[i], used));
+        if (entries.length() == batch_size || i + 1 == count) {
+            event::emit(ItemsBurned {
+                entity_id,
+                component_id,
+                batch_index,
+                batch_count,
+                items: entries,
+            });
+            entries = vector[];
+            batch_index = batch_index + 1;
+        };
     });
 }
 
@@ -470,6 +564,31 @@ fun take_item(
     (item, MovedBalance { key, quantity, transit_id, balance_after, used_after: *used })
 }
 
+/// Mint into the `key` stack; the shared core of `mint` and `mint_batch`.
+fun mint_balance(
+    bag: &mut ItemBag,
+    key: VariantKey,
+    quantity: u64,
+    unit_volume: u64,
+    decimals: u8,
+    used: &mut u64,
+): BridgedBalance {
+    assert_quantity(quantity, decimals);
+    let balance_after = add_balance(bag, key, quantity, unit_volume, decimals, used);
+    BridgedBalance { key, quantity, balance_after, used_after: *used }
+}
+
+/// Burn from the `key` stack; the shared core of `burn` and `burn_batch`.
+fun burn_balance(
+    bag: &mut ItemBag,
+    key: VariantKey,
+    quantity: u64,
+    used: &mut u64,
+): BridgedBalance {
+    let (balance_after, _, _) = subtract_balance(bag, key, quantity, used);
+    BridgedBalance { key, quantity, balance_after, used_after: *used }
+}
+
 /// Add to the `key` stack, re-rounding its volume into `used`. Returns the new quantity.
 fun add_balance(
     bag: &mut ItemBag,
@@ -625,6 +744,47 @@ public fun full_moved_batch_bcs_size(batch_size: u64): u64 {
     );
     let batch = ItemsWithdrawn {
         entity_id: id,
+        component_id: max,
+        batch_index: max,
+        batch_count: max,
+        items,
+    };
+    sui::bcs::to_bytes(&batch).length()
+}
+
+#[test_only]
+public fun items_minted_fields(e: &ItemsMinted): (ID, u64, u64, u64, vector<BridgedBalance>) {
+    (e.entity_id, e.component_id, e.batch_index, e.batch_count, e.items)
+}
+
+#[test_only]
+public fun items_burned_fields(e: &ItemsBurned): (ID, u64, u64, u64, vector<BridgedBalance>) {
+    (e.entity_id, e.component_id, e.batch_index, e.batch_count, e.items)
+}
+
+/// `(key, quantity, balance_after, used_after)`.
+#[test_only]
+public fun bridged_balance_fields(b: &BridgedBalance): (VariantKey, u64, u64, u64) {
+    (b.key, b.quantity, b.balance_after, b.used_after)
+}
+
+/// BCS size of an `ItemsMinted` (same layout as `ItemsBurned`) holding
+/// `batch_size` entries, every field at its widest.
+#[test_only]
+public fun full_bridged_batch_bcs_size(batch_size: u64): u64 {
+    let max = std::u64::max_value!();
+    let key = widest_key();
+    let mut items = vector[];
+    batch_size.do!(
+        |_| items.push_back(BridgedBalance {
+            key,
+            quantity: max,
+            balance_after: max,
+            used_after: max,
+        }),
+    );
+    let batch = ItemsMinted {
+        entity_id: object::id_from_address(@0x0),
         component_id: max,
         batch_index: max,
         batch_count: max,
