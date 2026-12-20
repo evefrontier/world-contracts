@@ -77,9 +77,10 @@ const EDuplicateGenerator: vector<u8> = b"Generator is listed more than once";
 
 const VERSION: u64 = 1;
 const NAME: vector<u8> = b"power_grid";
-/// Above this many ids, `set_modules_desired_online` walks the grid once
-/// instead of looking each id up; about where the walk gets cheaper.
-const SMALL_BATCH: u64 = 32;
+/// Above this many ids, `module_idxs` walks the grid once instead of looking
+/// each id up. Measured on a 150-module grid, the walk is cheaper from about 14
+/// ids; the crossover barely moves with the grid's size, since both grow with it.
+const SMALL_BATCH: u64 = 14;
 /// Cap on connected modules.
 const MAX_CONNECTED: u64 = 200;
 /// Cap on installed generators.
