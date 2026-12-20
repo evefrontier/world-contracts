@@ -250,6 +250,54 @@ public fun install_module_in_state(
     ts::return_shared(entity);
 }
 
+/// Install a `Consumer` under each of `module_ids` with `specs[i]`, connecting
+/// them all to the grid desired `onlines[i]` in one batch.
+public fun install_modules_in_state(
+    scenario: &mut ts::Scenario,
+    entity_id: ID,
+    module_ids: vector<u64>,
+    specs: vector<ModulePowerSpec>,
+    onlines: vector<bool>,
+    clock: &Clock,
+) {
+    ts::next_tx(scenario, ADMIN);
+    let mut entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let acl = take_acl(scenario);
+    // Connecting needs the entity locked, so the last install's request stays
+    // open until every module is connected.
+    let last = module_ids.length() - 1;
+    let mut open = option::none();
+    module_ids.length().do!(|i| {
+        let req = entity.install(
+            module_ids[i],
+            option::none(),
+            Consumer {},
+            1,
+            std::internal::permit<Consumer>(),
+            scenario.ctx(),
+        );
+        if (i == last) open.fill(req)
+        else {
+            let mut req = req;
+            admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+            entity.complete_request(req);
+        };
+    });
+    grid_load::connect_many<Consumer>(
+        &mut entity,
+        module_ids,
+        specs,
+        onlines,
+        std::internal::permit<Consumer>(),
+        clock,
+    );
+    let mut req = open.destroy_some();
+    admin_service::verify_admin(&mut req, &acl, scenario.ctx());
+    entity.complete_request(req);
+    ts::return_shared(acl);
+    ts::return_shared(entity);
+}
+
 /// Disconnect `Consumer`'s module from the grid without uninstalling it. Only
 /// `Consumer`'s own package holds its permit, so tests call this in place of a
 /// foreign module.

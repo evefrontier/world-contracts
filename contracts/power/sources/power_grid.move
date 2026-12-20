@@ -1643,6 +1643,61 @@ public(package) fun set_generators_max_output(
     });
 }
 
+/// `assert_module_specs` then `set_modules_power` with one lookup: abort
+/// unless each of `module_ids` needs `expected_power_reqs[i]` and is Firm
+/// exactly when `expected_firms[i]`, then set `power_reqs[i]` and `firms[i]`.
+public(package) fun set_modules_power_checked(
+    grid: &mut PowerGrid,
+    module_ids: &vector<u64>,
+    expected_power_reqs: &vector<u64>,
+    expected_firms: &vector<bool>,
+    power_reqs: &vector<u64>,
+    firms: &vector<bool>,
+) {
+    let count = module_ids.length();
+    assert!(
+        expected_power_reqs.length() == count && expected_firms.length() == count
+            && power_reqs.length() == count && firms.length() == count,
+        ELengthMismatch,
+    );
+    let idxs = grid.module_idxs(module_ids);
+    count.do!(|i| {
+        let (_, state) = grid.modules.get_entry_by_idx_mut(idxs[i]);
+        let spec = &mut state.module_spec;
+        let firm = spec.draw_kind == DrawKind::Firm;
+        assert!(
+            spec.power_req == expected_power_reqs[i] && firm == expected_firms[i],
+            EModuleSpecMismatch,
+        );
+        spec.power_req = power_reqs[i];
+        spec.draw_kind = draw_kind_of(firms[i]);
+    });
+}
+
+/// `assert_generator_outputs` then `set_generators_max_output` with one
+/// lookup per Generator: abort unless each of `generator_ids` is rated
+/// `expected_outputs[i]`, then rate it `max_outputs[i]`. Aborts if an id is
+/// listed twice.
+public(package) fun set_generators_max_output_checked(
+    grid: &mut PowerGrid,
+    generator_ids: &vector<u64>,
+    expected_outputs: &vector<u64>,
+    max_outputs: &vector<u64>,
+) {
+    let count = generator_ids.length();
+    assert!(expected_outputs.length() == count && max_outputs.length() == count, ELengthMismatch);
+    count.do!(|i| {
+        i.do!(|j| assert!(generator_ids[j] != generator_ids[i], EDuplicateGenerator));
+        let idx = grid
+            .generators
+            .get_idx_opt(&generator_ids[i])
+            .destroy_or!(abort EGeneratorNotConnected);
+        let (_, state) = grid.generators.get_entry_by_idx_mut(idx);
+        assert!(state.max_output_mw == expected_outputs[i], EGeneratorOutputMismatch);
+        state.max_output_mw = max_outputs[i];
+    });
+}
+
 public(package) fun manage_stash_permit(): Permit<ManageStash> {
     internal::permit<ManageStash>()
 }
