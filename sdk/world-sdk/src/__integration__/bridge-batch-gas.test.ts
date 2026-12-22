@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { bcs } from '@mysten/sui/bcs'
 import { Transaction, type TransactionArgument } from '@mysten/sui/transactions'
-import { describe, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { WorldClient } from '../client.js'
 import type { WorldConfig } from '../config/types.js'
 import { satisfyAccess } from '../packages/access.js'
@@ -382,7 +382,10 @@ describe('bridge batch gas (localnet bench)', () => {
     await expectSuccess(client, seedTx)
 
     const rows: Record<string, unknown>[] = []
-    const row = async (label: string, tx: Transaction) => {
+    // Singles may run out of gas at large N, which is what the bench shows.
+    // A batch must always simulate, or its row means nothing.
+    const failedBatches: string[] = []
+    const row = async (label: string, tx: Transaction, isBatch = false) => {
       try {
         const g = await simulateGas(client, tx)
         rows.push({
@@ -394,6 +397,7 @@ describe('bridge batch gas (localnet bench)', () => {
         })
       } catch (error) {
         rows.push({ label, error: String(error).slice(0, 200) })
+        if (isBatch) failedBatches.push(label)
       }
     }
     for (const n of SIZES) {
@@ -406,6 +410,7 @@ describe('bridge batch gas (localnet bench)', () => {
       await row(
         `in held batch x${n}`,
         batchIn(config, entityId, capId, ids(held)),
+        true,
       )
       await row(
         `in fresh singles x${n}`,
@@ -414,6 +419,7 @@ describe('bridge batch gas (localnet bench)', () => {
       await row(
         `in fresh batch x${n}`,
         batchIn(config, entityId, capId, ids(fresh)),
+        true,
       )
       await row(
         `out singles x${n}`,
@@ -422,11 +428,13 @@ describe('bridge batch gas (localnet bench)', () => {
       await row(
         `out batch x${n}`,
         batchOut(config, entityId, capId, types(heldTypes)),
+        true,
       )
     }
     console.table(rows)
     if (process.env.BENCH_OUT)
       writeFileSync(process.env.BENCH_OUT, JSON.stringify(rows))
+    expect(failedBatches).toEqual([])
 
     // The bridge-out batch also executes for real.
     const outTx = batchOut(config, entityId, capId, heldTypes)
