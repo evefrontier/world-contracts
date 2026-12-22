@@ -65,8 +65,9 @@ never refused, even with no fuel. The grant is separate:
 If they don't fit, the grid **trips**: `on` goes false and nothing draws or
 burns. Generator, bay and module switches are unchanged. There is no
 built-in shed order.
-- **Elastic:** takes what is left after Firm in connect order: the first ask
-gets its full `power_req`, the next gets what is left, and so on.
+- **Elastic:** shares what is left after Firm pro rata: every ask gets its full
+`power_req` if they all fit, else the same share of it. Connect order does not
+matter, so equal asks get equal grants and equal Capacitors fill together.
 
 A trip happens on an owner action that no longer fits (`regrant`) or when a
 pool runs dry (the run-out step in `project`). It stays until the owner calls

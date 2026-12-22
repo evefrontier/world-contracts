@@ -289,10 +289,10 @@ fun elastic_does_not_block_firm() {
     scenario.end();
 }
 
-/// Elastic asks that overflow the leftover fill in connect order: 5 MW left
-/// after Firm, asks of 6 and 4 get 5 and 0.
+/// Elastic asks that overflow the leftover share it pro rata: 5 MW left after
+/// Firm, asks of 6 and 4 get 3 and 2.
 #[test]
-fun elastic_first_ask_takes_the_leftover() {
+fun elastic_asks_share_the_leftover_pro_rata() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
@@ -305,17 +305,17 @@ fun elastic_first_ask_takes_the_leftover() {
     set_desired(&mut scenario, entity_id, MOD_F, true, &clock);
 
     assert!(draw(&mut scenario, entity_id, MOD_A, &clock) == DRAW);
-    assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == mw(5));
-    assert!(draw(&mut scenario, entity_id, MOD_F, &clock) == 0);
+    assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == mw(3));
+    assert!(draw(&mut scenario, entity_id, MOD_F, &clock) == mw(2));
 
     clock.destroy_for_testing();
     scenario.end();
 }
 
-/// The first Elastic ask is met in full and the next gets what is left:
-/// 5 MW left after Firm, asks of 4 and 4 get 4 and 1.
+/// Equal Elastic asks get equal grants whatever order they connected in: 5 MW
+/// left after Firm, asks of 4 and 4 get 2.5 each.
 #[test]
-fun elastic_next_ask_gets_what_is_left() {
+fun equal_elastic_asks_get_equal_grants() {
     let mut scenario = ts::begin(admin());
     setup(&mut scenario);
     let clock = clock::create_for_testing(scenario.ctx());
@@ -327,8 +327,77 @@ fun elastic_next_ask_gets_what_is_left() {
     set_desired(&mut scenario, entity_id, MOD_E, true, &clock);
     set_desired(&mut scenario, entity_id, MOD_F, true, &clock);
 
+    assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == 2_500_000_000);
+    assert!(draw(&mut scenario, entity_id, MOD_F, &clock) == 2_500_000_000);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// Elastic asks that fit the leftover exactly are each met in full.
+#[test]
+fun elastic_asks_that_fit_are_met_in_full() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    install_module(&mut scenario, entity_id, MOD_E, elastic_power(mw(4)), &clock);
+    install_module(&mut scenario, entity_id, MOD_F, elastic_power(mw(1)), &clock);
+    set_desired(&mut scenario, entity_id, MOD_A, true, &clock);
+    set_desired(&mut scenario, entity_id, MOD_E, true, &clock);
+    set_desired(&mut scenario, entity_id, MOD_F, true, &clock);
+
     assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == mw(4));
     assert!(draw(&mut scenario, entity_id, MOD_F, &clock) == mw(1));
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// An Elastic module switched off takes no share: the other gets the leftover.
+#[test]
+fun offline_elastic_takes_no_share() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    install_module(&mut scenario, entity_id, MOD_E, elastic_power(mw(6)), &clock);
+    install_module(&mut scenario, entity_id, MOD_F, elastic_power(mw(6)), &clock);
+    set_desired(&mut scenario, entity_id, MOD_A, true, &clock);
+    set_desired(&mut scenario, entity_id, MOD_E, true, &clock);
+    set_desired(&mut scenario, entity_id, MOD_F, true, &clock);
+    set_desired(&mut scenario, entity_id, MOD_E, false, &clock);
+
+    assert!(draw(&mut scenario, entity_id, MOD_E, &clock) == 0);
+    assert!(draw(&mut scenario, entity_id, MOD_F, &clock) == mw(5));
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// Shares round down and never total more than the leftover: 5 MW over asks of
+/// 7, 7 and 7 is 1_666_666_666 each, 2 units short of it.
+#[test]
+fun elastic_shares_round_down() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    install_module(&mut scenario, entity_id, MOD_A, firm_power(DRAW), &clock);
+    vector[MOD_E, MOD_F, 7_777].do!(|module_id| {
+        install_module(&mut scenario, entity_id, module_id, elastic_power(mw(7)), &clock);
+    });
+    vector[MOD_A, MOD_E, MOD_F, 7_777].do!(|module_id| {
+        set_desired(&mut scenario, entity_id, module_id, true, &clock);
+    });
+
+    vector[MOD_E, MOD_F, 7_777].do!(|module_id| {
+        assert!(draw(&mut scenario, entity_id, module_id, &clock) == 1_666_666_666);
+    });
+    let (_, capacity, used, _) = projected(&mut scenario, entity_id, &clock);
+    assert!(capacity - used == 2);
 
     clock.destroy_for_testing();
     scenario.end();
