@@ -466,8 +466,7 @@ public fun assert_online(entity: &mut Entity, req: &mut Request, clock: &Clock) 
         req,
         power_grid::online_permit(),
     );
-    grid.settle(clock);
-    grid.regrant(entity_id);
+    grid.refresh(entity_id, clock);
     enforce_online(&requirement, grid);
     frame.destroy_empty_frame();
 }
@@ -480,13 +479,12 @@ fun enforce_online(requirement: &Requirement, grid: &PowerGrid) {
     let module_id = encoded.peel_u64();
     let draw = encoded.peel_u64();
     let draw_kind: DrawKind = power_grid::draw_kind_from_tag(encoded.peel_enum_tag());
-    grid.assert_module_connected(module_id);
     let state = grid.module_state(module_id);
     let granted = state.active_draw_at_last_settled();
     if (state.power_req() == 0) {
         assert!(state.desired_online() && grid.on_at_last_settled(), EModuleOff);
     } else {
-        assert!(grid.online_fuel().quantity() > 0, EOutOfFuel);
+        assert!(grid.has_online_fuel(), EOutOfFuel);
         assert!(granted > 0, ENoGrant);
     };
     assert!(state.draw_kind() == draw_kind, EDrawKindMismatch);
