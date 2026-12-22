@@ -453,6 +453,89 @@ fun batches_split_withdrawals_and_deposits_at_batch_size() {
     scenario.end();
 }
 
+#[test]
+fun batches_split_mints_and_burns_at_batch_size() {
+    let mut scenario = ts::begin(@0xA);
+    let mut bag = item::new_bag(scenario.ctx());
+    let mut used = 0;
+    let mut keys = vector[];
+    let mut quantities = vector[];
+    5u64.do!(|i| {
+        keys.push_back(variant::new_key(tenant(), i + 1, 0));
+        quantities.push_back(i + 1);
+    });
+
+    item::mint_batch(
+        &mut bag,
+        keys,
+        quantities,
+        vector[VOL, VOL, VOL, VOL, VOL],
+        vector[0, 0, 0, 0, 0],
+        source(),
+        COMPONENT,
+        &mut used,
+        2,
+    );
+    let minted = event::events_by_type<item::ItemsMinted>();
+    assert!(minted.length() == 3);
+    let mut seen = 0;
+    let mut running = 0;
+    minted.length().do!(|b| {
+        let (
+            entity_id,
+            component_id,
+            batch_index,
+            batch_count,
+            entries,
+        ) = item::items_minted_fields(
+            &minted[b],
+        );
+        assert!(entity_id == source() && component_id == COMPONENT);
+        assert!(batch_index == b && batch_count == 3);
+        assert!(entries.length() == if (b < 2) 2 else 1);
+        entries.do_ref!(|entry| {
+            let (key, quantity, balance_after, used_after) = item::bridged_balance_fields(entry);
+            assert!(key.type_id() == seen + 1 && quantity == seen + 1);
+            assert!(balance_after == quantity);
+            running = running + quantity * VOL;
+            assert!(used_after == running);
+            seen = seen + 1;
+        });
+    });
+    assert!(seen == 5 && used == 15 * VOL);
+
+    item::burn_batch(&mut bag, keys, quantities, source(), COMPONENT, &mut used, 2);
+    let burned = event::events_by_type<item::ItemsBurned>();
+    assert!(burned.length() == 3);
+    let mut seen = 0;
+    burned.length().do!(|b| {
+        let (
+            entity_id,
+            component_id,
+            batch_index,
+            batch_count,
+            entries,
+        ) = item::items_burned_fields(
+            &burned[b],
+        );
+        assert!(entity_id == source() && component_id == COMPONENT);
+        assert!(batch_index == b && batch_count == 3);
+        assert!(entries.length() == if (b < 2) 2 else 1);
+        entries.do_ref!(|entry| {
+            let (key, quantity, balance_after, used_after) = item::bridged_balance_fields(entry);
+            assert!(key.type_id() == seen + 1 && quantity == seen + 1);
+            assert!(balance_after == 0);
+            running = running - quantity * VOL;
+            assert!(used_after == running);
+            seen = seen + 1;
+        });
+    });
+    assert!(seen == 5 && used == 0 && item::balance_count(&bag) == 0);
+
+    item::destroy_bag(bag);
+    scenario.end();
+}
+
 #[test, expected_failure(abort_code = item::EInsufficientQuantity)]
 fun withdraw_batch_over_balance_aborts() {
     let mut scenario = ts::begin(@0xA);
