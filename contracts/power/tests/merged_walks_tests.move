@@ -147,6 +147,26 @@ fun compare(rng: &mut RandomGenerator, generators: u64, bays: u64, modules: u64)
     assert!(events.length() - mid == mid - before);
     (mid - before).do!(|i| assert!(events[before + i] == events[mid + i]));
     power_grid::assert_same_for_testing(&reference, &merged);
+    assert!(merged.has_online_fuel() == (merged.online_fuel().quantity() > 0));
+
+    // A second regrant changes nothing, so `refresh` may skip it when no time passed.
+    let settled = event::events_by_type<DrawChanged>().length();
+    merged.regrant(entity_id);
+    merged.refresh(entity_id, &clock);
+    assert!(event::events_by_type<DrawChanged>().length() == settled);
+    power_grid::assert_same_for_testing(&reference, &merged);
+
+    // Once time passes, `refresh` is the reference settle and regrant.
+    let later_ms = now_ms + 60_000;
+    clock.set_for_testing(later_ms);
+    reference.settle_reference(later_ms);
+    reference.regrant_reference(entity_id);
+    let mid = event::events_by_type<DrawChanged>().length();
+    merged.refresh(entity_id, &clock);
+    let events = event::events_by_type<DrawChanged>();
+    assert!(events.length() - mid == mid - settled);
+    (mid - settled).do!(|i| assert!(events[settled + i] == events[mid + i]));
+    power_grid::assert_same_for_testing(&reference, &merged);
 
     clock.destroy_for_testing();
     reference.destroy_for_testing();

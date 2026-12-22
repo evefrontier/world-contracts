@@ -499,8 +499,7 @@ public fun operate_grid_requirement(): Requirement {
 public fun assert_power_grid(entity: &mut Entity, req: &mut Request, clock: &Clock) {
     let entity_id = entity.id();
     let (requirement, frame, grid) = take_grid(entity, req, power_grid_requirement_permit());
-    grid.settle(clock);
-    grid.regrant(entity_id);
+    grid.refresh(entity_id, clock);
     enforce_power_grid(&requirement, grid);
     frame.destroy_empty_frame();
 }
@@ -692,6 +691,19 @@ public fun projected_bays(entity: &Entity, clock: &Clock): VecMap<u64, FuelBaySt
 /// when no online bay holds fuel. See `projected_fuel` for the quantity now.
 public fun online_fuel(grid: &PowerGrid): Fuel {
     blend_bays(&grid.bays, option::none())
+}
+
+/// Whether any online bay held fuel as of the last settle, not live: `online_fuel`
+/// has a quantity, without blending its stats.
+public fun has_online_fuel(grid: &PowerGrid): bool {
+    let mut found = false;
+    let mut i = 0;
+    while (!found && i < grid.bays.length()) {
+        let (_, bay) = grid.bays.get_entry_by_idx(i);
+        found = bay.online && bay.fuel.quantity > 0;
+        i = i + 1;
+    };
+    found
 }
 
 /// The pool of `fuel_type`: its online bays as of the last settle, not live,
@@ -993,8 +1005,10 @@ public fun is_module_connected(grid: &PowerGrid, module_id: u64): bool {
 
 /// A connected module's state, as of the last settle.
 public fun module_state(grid: &PowerGrid, module_id: u64): ModuleState {
-    assert!(grid.modules.contains(&module_id), EModuleNotConnected);
-    grid.modules[&module_id]
+    let idx = grid.modules.get_idx_opt(&module_id);
+    assert!(idx.is_some(), EModuleNotConnected);
+    let (_, state) = grid.modules.get_entry_by_idx(idx.destroy_some());
+    *state
 }
 
 public fun generators(grid: &PowerGrid): &VecMap<u64, GeneratorState> {
@@ -1317,6 +1331,16 @@ public(package) fun regrant(grid: &mut PowerGrid, entity_id: ID) {
             event::emit(DrawChanged { entity_id, module_id: *module_id, active_draw: draw });
         };
     });
+}
+
+/// Bring the grid up to now for a check that changes nothing: `settle`, then
+/// `regrant`. Every change that can move a grant regrants before its call ends, so
+/// a grid already settled at this time holds the grants a regrant would give, and
+/// both are skipped. A new grid change must keep that rule.
+public(package) fun refresh(grid: &mut PowerGrid, entity_id: ID, clock: &Clock) {
+    if (clock.timestamp_ms() <= grid.last_settled_ms) return;
+    grid.settle(clock);
+    grid.regrant(entity_id);
 }
 
 /// Connect a fuel bay holding `fuel`, offline.

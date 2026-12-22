@@ -696,6 +696,108 @@ fun online_check_aborts_after_fuel_runs_out() {
     abort
 }
 
+/// `power_grid::refresh` skips its regrant on a grid already settled now, so every
+/// change must leave the grants a regrant would give.
+#[test]
+fun every_change_leaves_nothing_to_regrant() {
+    let mut scenario = ts::begin(admin());
+    setup(&mut scenario);
+    let clock = clock::create_for_testing(scenario.ctx());
+    let entity_id = powered(&mut scenario, &clock);
+    let (a, b) = (MOD_A, MOD_B);
+    install_module(&mut scenario, entity_id, a, firm_power(DRAW), &clock);
+    install_module(&mut scenario, entity_id, b, elastic_power(DRAW), &clock);
+    assert_regranted(&mut scenario, entity_id);
+
+    set_desired(&mut scenario, entity_id, b, true, &clock);
+    assert_regranted(&mut scenario, entity_id);
+    set_desired(&mut scenario, entity_id, a, true, &clock);
+    assert_regranted(&mut scenario, entity_id);
+    set_priority(&mut scenario, entity_id, b, 1, &clock);
+    assert_regranted(&mut scenario, entity_id);
+
+    grid_scenario::enable_withdraw(&mut scenario, entity_id);
+    grid_scenario::withdraw(&mut scenario, admin(), entity_id, power_grid::scale(), &clock);
+    assert_regranted(&mut scenario, entity_id);
+    grid_scenario::enable_siphon(&mut scenario, entity_id);
+    grid_scenario::siphon(
+        &mut scenario,
+        admin(),
+        entity_id,
+        grid_scenario::fuel_bay_id(),
+        power_grid::scale(),
+        &clock,
+    );
+    assert_regranted(&mut scenario, entity_id);
+    grid_scenario::deposit_fuel(&mut scenario, entity_id, 1, impulse(), burden(), &clock);
+    assert_regranted(&mut scenario, entity_id);
+
+    // Each of these trips the grid while Firm module `a` is desired online.
+    grid_scenario::set_generator(&mut scenario, entity_id, 0, false, &clock);
+    assert_regranted(&mut scenario, entity_id);
+    grid_scenario::set_generator(&mut scenario, entity_id, 0, true, &clock);
+    assert_regranted(&mut scenario, entity_id);
+    power(&mut scenario, entity_id, true, &clock);
+    assert_regranted(&mut scenario, entity_id);
+    grid_scenario::set_fuel_bay(
+        &mut scenario,
+        entity_id,
+        grid_scenario::fuel_bay_id(),
+        false,
+        &clock,
+    );
+    assert_regranted(&mut scenario, entity_id);
+    grid_scenario::set_fuel_bay(
+        &mut scenario,
+        entity_id,
+        grid_scenario::fuel_bay_id(),
+        true,
+        &clock,
+    );
+    assert_regranted(&mut scenario, entity_id);
+
+    power(&mut scenario, entity_id, true, &clock);
+    uninstall_module(&mut scenario, entity_id, a, &clock);
+    assert_regranted(&mut scenario, entity_id);
+
+    // The one change that does not regrant: only an offline Generator takes it.
+    grid_scenario::install_generator_in_state(
+        &mut scenario,
+        entity_id,
+        grid_scenario::generator_id(1),
+        grid_scenario::fuel_type(),
+        vector[grid_scenario::fuel_type(), OTHER_TYPE],
+        OUTPUT,
+        IMPULSE_LIMIT,
+        grid_scenario::volatility_limit(),
+        false,
+        &clock,
+    );
+    assert_regranted(&mut scenario, entity_id);
+    grid_scenario::set_generator_fuel_type(
+        &mut scenario,
+        entity_id,
+        grid_scenario::generator_id(1),
+        OTHER_TYPE,
+    );
+    assert_regranted(&mut scenario, entity_id);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// Abort unless a regrant of the stored grid would change nothing.
+fun assert_regranted(scenario: &mut ts::Scenario, entity_id: ID) {
+    ts::next_tx(scenario, admin());
+    let entity = ts::take_shared_by_id<Entity>(scenario, entity_id);
+    let grid = power_grid::power_grid(&entity);
+    let mut regranted = grid.copy_for_testing();
+    regranted.regrant_reference(entity_id);
+    power_grid::assert_same_for_testing(grid, &regranted);
+    regranted.destroy_for_testing();
+    ts::return_shared(entity);
+}
+
 /// Whether the grid is on, as stored.
 fun power_grid_on(scenario: &mut ts::Scenario, entity_id: ID): bool {
     ts::next_tx(scenario, owner());
