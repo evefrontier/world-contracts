@@ -3335,6 +3335,31 @@ fun bridge_out_batch_total_over_rule_max_aborts() {
     abort
 }
 
+/// The total stops at the rule's max, so a huge entry aborts with the named
+/// error instead of overflowing the sum.
+#[test, expected_failure(abort_code = inventory::EQuantityAboveMax)]
+fun bridge_out_batch_huge_entry_aborts_above_max_not_overflow() {
+    let mut scenario = ts::begin(ADMIN);
+    let e_id = entity_with_ten_fuel(&mut scenario);
+    let any = option::none();
+    owner_enable_item_action(
+        &mut scenario,
+        e_id,
+        b"bridge_out_small",
+        inventory::bridge_out_requirement(MODULE_ID, any, any, any, option::some(5)),
+    );
+    bridge_out_batch(
+        &mut scenario,
+        e_id,
+        OWNER,
+        b"bridge_out_small",
+        vector[FUEL, FUEL],
+        vector[5, std::u64::max_value!()],
+    );
+
+    abort
+}
+
 /// The rule's min applies to every entry: small items can't add up to it.
 #[test, expected_failure(abort_code = inventory::EQuantityBelowMin)]
 fun bridge_in_batch_entry_under_rule_min_aborts() {

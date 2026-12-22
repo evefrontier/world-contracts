@@ -828,41 +828,55 @@ fun enforce_rule(requirement: &Requirement, key: VariantKey, quantity: u64) {
     enforce_batch_rule(requirement, &vector[key], quantity)
 }
 
-/// The rule for everything one requirement moves: each of `keys` must be the
-/// allowed type and variant, and `total` quantity must be within the bounds.
-/// Mirrors field order: type_id, variant_id, min, max.
-fun enforce_batch_rule(requirement: &Requirement, keys: &vector<VariantKey>, total: u64) {
+/// Decode the `ItemRequirement` config. Mirrors field order: type_id,
+/// variant_id, min, max. The only reader of the config's layout.
+fun decode_rule(requirement: &Requirement): ItemRequirement {
     let mut b = bcs::new(requirement.data());
-    let allowed_type = b.peel_option_u64();
-    let allowed_variant = b.peel_option_u64();
+    let type_id = b.peel_option_u64();
+    let variant_id = b.peel_option_u64();
     let min_quantity = b.peel_option_u64();
     let max_quantity = b.peel_option_u64();
-    allowed_type.do!(|t| keys.do_ref!(|key| assert!(key.type_id() == t, EItemTypeNotAllowed)));
-    allowed_variant.do!(
-        |v| keys.do_ref!(|key| assert!(key.variant_id() == v, EItemVariantNotAllowed)),
-    );
-    min_quantity.do!(|m| assert!(total >= m, EQuantityBelowMin));
-    max_quantity.do!(|m| assert!(total <= m, EQuantityAboveMax));
+    ItemRequirement { type_id, variant_id, min_quantity, max_quantity }
 }
 
-/// The rule for a bridge batch: `enforce_batch_rule` on the total, plus the
-/// rule's min on every entry. Each entry is one item bridged, so a min on the
-/// total alone would let many small items through that one bridge call refuses.
+/// Abort unless each of `keys` is the rule's type and variant.
+fun assert_keys_allowed(rule: &ItemRequirement, keys: &vector<VariantKey>) {
+    rule.type_id.do!(|t| keys.do_ref!(|key| assert!(key.type_id() == t, EItemTypeNotAllowed)));
+    rule
+        .variant_id
+        .do!(|v| keys.do_ref!(|key| assert!(key.variant_id() == v, EItemVariantNotAllowed)));
+}
+
+/// The rule for everything one requirement moves: each of `keys` must be the
+/// allowed type and variant, and `total` quantity must be within the bounds.
+fun enforce_batch_rule(requirement: &Requirement, keys: &vector<VariantKey>, total: u64) {
+    let rule = decode_rule(requirement);
+    assert_keys_allowed(&rule, keys);
+    rule.min_quantity.do!(|m| assert!(total >= m, EQuantityBelowMin));
+    rule.max_quantity.do!(|m| assert!(total <= m, EQuantityAboveMax));
+}
+
+/// The rule for a bridge batch. Each entry is one item bridged, so the rule's
+/// min applies to every entry: a min on the total would let many small items
+/// through that one bridge call refuses. The batch is non-empty, so that also
+/// covers the total. The max applies to the total, so one requirement never
+/// admits more than one bridge call could. The total is only summed against a
+/// max and stops there, so it can't overflow.
 fun enforce_bridge_batch_rule(
     requirement: &Requirement,
     keys: &vector<VariantKey>,
     quantities: &vector<u64>,
 ) {
-    let mut total = 0;
-    quantities.do_ref!(|quantity| total = total + *quantity);
-    enforce_batch_rule(requirement, keys, total);
-    // Skip type_id and variant_id to reach min_quantity.
-    let mut bytes = bcs::new(requirement.data());
-    bytes.peel_option_u64();
-    bytes.peel_option_u64();
-    bytes
-        .peel_option_u64()
-        .do!(|min| quantities.do_ref!(|quantity| assert!(*quantity >= min, EQuantityBelowMin)));
+    let rule = decode_rule(requirement);
+    assert_keys_allowed(&rule, keys);
+    rule.min_quantity.do!(|m| quantities.do_ref!(|q| assert!(*q >= m, EQuantityBelowMin)));
+    rule.max_quantity.do!(|m| {
+        let mut total = 0;
+        quantities.do_ref!(|q| {
+            assert!(*q <= m - total, EQuantityAboveMax);
+            total = total + *q;
+        });
+    });
 }
 
 /// Abort unless `key` is in the entity's tenant.
