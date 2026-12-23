@@ -1289,8 +1289,8 @@ public(package) fun settle(grid: &mut PowerGrid, clock: &Clock) {
 /// Recompute every module's grant from desired state and effective capacity.
 /// If the grid is on and desired Firm need exceeds capacity, trip it first:
 /// nothing draws until the owner switches it on. Otherwise Firm modules each
-/// draw their `power_req`, and desired Elastic modules take the leftover in
-/// connect order, each its `power_req` or whatever is left. Emits
+/// draw their `power_req`, and desired Elastic modules share the leftover pro
+/// rata to their asks, see `elastic_grant`. Emits
 /// `DrawChanged` for each module whose grant moved. Walks the map by index, so
 /// it costs O(n).
 public(package) fun regrant(grid: &mut PowerGrid, entity_id: ID) {
@@ -1676,30 +1676,40 @@ public(package) fun draw_kind_from_tag(tag: u32): DrawKind {
 
 /// Each module's grant at `capacity`, by index into `modules`. Desired Firm
 /// modules gate the grid: if their costs fit, each draws its `power_req`; if
-/// not, nothing draws. Desired Elastic modules then take the leftover in
-/// connect order, each its full `power_req` or whatever is left.
+/// not, nothing draws. Desired Elastic modules then share the leftover pro rata
+/// to their asks, see `elastic_grant`.
 fun draws_at(grid: &PowerGrid, capacity: u64): vector<u64> {
     let mut firm_cost = 0u64;
+    let mut elastic_asks = 0u128;
     grid.modules.length().do!(|i| {
         let (_, state) = grid.modules.get_entry_by_idx(i);
-        if (state.desired_online && state.module_spec.draw_kind == DrawKind::Firm) {
-            firm_cost = firm_cost.saturating_add(state.module_spec.power_req);
+        if (state.desired_online) {
+            let power_req = state.module_spec.power_req;
+            match (state.module_spec.draw_kind) {
+                DrawKind::Firm => firm_cost = firm_cost.saturating_add(power_req),
+                DrawKind::Elastic => elastic_asks = elastic_asks + (power_req as u128),
+            }
         };
     });
     let firm_fits = firm_cost <= capacity;
-    let mut leftover = if (firm_fits) capacity - firm_cost else 0;
+    let leftover = if (firm_fits) capacity - firm_cost else 0;
     vector::tabulate!(grid.modules.length(), |i| {
         let (_, state) = grid.modules.get_entry_by_idx(i);
         let module_spec = state.module_spec;
         if (!state.desired_online) 0
         else if (module_spec.draw_kind == DrawKind::Firm) {
             if (firm_fits) module_spec.power_req else 0
-        } else {
-            let grant = module_spec.power_req.min(leftover);
-            leftover = leftover - grant;
-            grant
-        }
+        } else elastic_grant(module_spec.power_req, elastic_asks, leftover)
     })
+}
+
+/// An Elastic module's grant for its ask `power_req`, out of `leftover` shared
+/// by asks totalling `elastic_asks`: the ask in full if they all fit, else the
+/// same share of every ask. Rounds down, so the grants never exceed `leftover`.
+fun elastic_grant(power_req: u64, elastic_asks: u128, leftover: u64): u64 {
+    let available = leftover as u128;
+    if (elastic_asks <= available) power_req
+    else ((power_req as u128) * available / elastic_asks) as u64
 }
 
 /// Abort if the grid is short of a `PowerGridRequirement`.
