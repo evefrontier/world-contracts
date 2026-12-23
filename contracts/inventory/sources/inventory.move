@@ -63,8 +63,8 @@ const ELengthMismatch: vector<u8> = b"Install arguments differ in length";
 const VERSION: u64 = 1;
 
 /// Most entries per batched event (`ItemsDestroyed`, `ItemsWithdrawn`,
-/// `ItemsDeposited`). A full batch is at most ~64 KB of BCS, well under Sui's
-/// 256 KB per-event limit.
+/// `ItemsDeposited`, `ItemsMinted`, `ItemsBurned`). A full batch is at most
+/// ~64 KB of BCS, well under Sui's 256 KB per-event limit.
 const EVENT_BATCH_SIZE: u64 = 1000;
 
 // === Structs ===
@@ -102,6 +102,17 @@ public struct BridgeIn(ItemRequirement) has drop;
 public struct BridgeOut(ItemRequirement) has drop;
 public struct Deposit(ItemRequirement) has drop;
 public struct Withdrawal(ItemRequirement) has drop;
+
+/// Game items queued for `game_item_to_chain_inventory_batch`: start one with
+/// `new_bridge_in_batch`, then `add_bridge_in` once per item. Entry `i` of each
+/// vector is one item, copied from its `Variant`, so a PTB never needs a
+/// vector of `&Variant`. No abilities: a batch that is started must be bridged.
+public struct BridgeInBatch {
+    keys: vector<VariantKey>,
+    quantities: vector<u64>,
+    unit_volumes: vector<u64>,
+    decimals: vector<u8>,
+}
 
 // === Events ===
 
@@ -434,7 +445,7 @@ public fun game_item_to_chain_inventory(
     let entity_id = entity.id();
     let key = variant.key();
     assert_tenant(entity, key);
-    let (requirement, mut frame, inv) = take(entity, req, bridge_in_permit());
+    let (requirement, frame, inv) = take(entity, req, bridge_in_permit());
     let module_id = module_id(&requirement);
     enforce_rule(&requirement, key, quantity);
     inv
@@ -449,10 +460,7 @@ public fun game_item_to_chain_inventory(
             &mut inv.used,
         );
     assert!(inv.used <= inv.capacity, EOverCapacity);
-    frame.require(admin_service::sponsor_requirement());
-    frame.require(online_requirement(entity, module_id));
-    frame.require(access::requirement<GameCargoIn>());
-    req.enqueue(frame);
+    enqueue_bridge<GameCargoIn>(entity, req, frame, module_id);
 }
 
 /// Chain to game bridge: burn `quantity` of `key` from the entity's Inventory.
@@ -465,14 +473,89 @@ public fun chain_item_to_game_inventory(
 ) {
     let entity_id = entity.id();
     assert_tenant(entity, key);
-    let (requirement, mut frame, inv) = take(entity, req, bridge_out_permit());
+    let (requirement, frame, inv) = take(entity, req, bridge_out_permit());
     let module_id = module_id(&requirement);
     enforce_rule(&requirement, key, quantity);
     inv.items.burn(key, quantity, entity_id, module_id, &mut inv.used);
-    frame.require(admin_service::sponsor_requirement());
-    frame.require(online_requirement(entity, module_id));
-    frame.require(access::requirement<GameCargoOut>());
-    req.enqueue(frame);
+    enqueue_bridge<GameCargoOut>(entity, req, frame, module_id);
+}
+
+/// Start an empty `BridgeInBatch` for `game_item_to_chain_inventory_batch`.
+public fun new_bridge_in_batch(): BridgeInBatch {
+    BridgeInBatch {
+        keys: vector[],
+        quantities: vector[],
+        unit_volumes: vector[],
+        decimals: vector[],
+    }
+}
+
+/// Queue `quantity` (base units of `variant`) in `batch`. Nothing is checked
+/// until `game_item_to_chain_inventory_batch`.
+public fun add_bridge_in(batch: &mut BridgeInBatch, variant: &Variant, quantity: u64) {
+    batch.keys.push_back(variant.key());
+    batch.quantities.push_back(quantity);
+    batch.unit_volumes.push_back(variant.unit_volume());
+    batch.decimals.push_back(variant.decimals());
+}
+
+/// `game_item_to_chain_inventory` for every item in `batch` under one `BridgeIn`
+/// requirement. Every item must be in the entity's tenant and the rule's type
+/// and variant, and meet the rule's min; the rule's max applies to the batch's
+/// total, so one requirement never admits more than one
+/// `game_item_to_chain_inventory` could, nor an item one would refuse. Pushes
+/// one sponsor, online and access requirement for the whole batch. Emits
+/// `ItemsMinted` in batches of at most `EVENT_BATCH_SIZE`. Aborts if `batch` is
+/// empty.
+public fun game_item_to_chain_inventory_batch(
+    entity: &mut Entity,
+    req: &mut Request,
+    batch: BridgeInBatch,
+) {
+    let BridgeInBatch { keys, quantities, unit_volumes, decimals } = batch;
+    assert!(!keys.is_empty(), EEmptyBatch);
+    let entity_id = entity.id();
+    keys.do_ref!(|key| assert_tenant(entity, *key));
+    let (requirement, frame, inv) = take(entity, req, bridge_in_permit());
+    let module_id = module_id(&requirement);
+    enforce_bridge_batch_rule(&requirement, &keys, &quantities);
+    inv
+        .items
+        .mint_batch(
+            keys,
+            quantities,
+            unit_volumes,
+            decimals,
+            entity_id,
+            module_id,
+            &mut inv.used,
+            EVENT_BATCH_SIZE,
+        );
+    assert!(inv.used <= inv.capacity, EOverCapacity);
+    enqueue_bridge<GameCargoIn>(entity, req, frame, module_id);
+}
+
+/// `chain_item_to_game_inventory` of `quantities[i]` of `keys[i]` for each `i`
+/// under one `BridgeOut` requirement. Every entry must be in the entity's
+/// tenant and the rule's type and variant, and meet the rule's min; the rule's
+/// max applies to the batch's total. Pushes one sponsor, online and access
+/// requirement for the whole batch. Emits `ItemsBurned` in batches of at most
+/// `EVENT_BATCH_SIZE`. Aborts if the vectors are empty or differ in length.
+public fun chain_item_to_game_inventory_batch(
+    entity: &mut Entity,
+    req: &mut Request,
+    keys: vector<VariantKey>,
+    quantities: vector<u64>,
+) {
+    assert!(keys.length() == quantities.length(), EBatchLengthMismatch);
+    assert!(!keys.is_empty(), EEmptyBatch);
+    let entity_id = entity.id();
+    keys.do_ref!(|key| assert_tenant(entity, *key));
+    let (requirement, frame, inv) = take(entity, req, bridge_out_permit());
+    let module_id = module_id(&requirement);
+    enforce_bridge_batch_rule(&requirement, &keys, &quantities);
+    inv.items.burn_batch(keys, quantities, entity_id, module_id, &mut inv.used, EVENT_BATCH_SIZE);
+    enqueue_bridge<GameCargoOut>(entity, req, frame, module_id);
 }
 
 /// Deposit a standalone `Item` into the entity's Inventory, joining the stack of
@@ -720,6 +803,15 @@ fun online_requirement(entity: &Entity, module_id: u64): Requirement {
     )
 }
 
+/// Every bridge, single or batch, in or out: the gas sponsor must be on
+/// `AdminACL`, the inventory online, and the caller allowed `A`.
+fun enqueue_bridge<A>(entity: &Entity, req: &mut Request, mut frame: Frame, module_id: u64) {
+    frame.require(admin_service::sponsor_requirement());
+    frame.require(online_requirement(entity, module_id));
+    frame.require(access::requirement<A>());
+    req.enqueue(frame);
+}
+
 fun rule(
     type_id: Option<u64>,
     variant_id: Option<u64>,
@@ -736,21 +828,55 @@ fun enforce_rule(requirement: &Requirement, key: VariantKey, quantity: u64) {
     enforce_batch_rule(requirement, &vector[key], quantity)
 }
 
-/// The rule for everything one requirement moves: each of `keys` must be the
-/// allowed type and variant, and `total` quantity must be within the bounds.
-/// Mirrors field order: type_id, variant_id, min, max.
-fun enforce_batch_rule(requirement: &Requirement, keys: &vector<VariantKey>, total: u64) {
+/// Decode the `ItemRequirement` config. Mirrors field order: type_id,
+/// variant_id, min, max. The only reader of the config's layout.
+fun decode_rule(requirement: &Requirement): ItemRequirement {
     let mut b = bcs::new(requirement.data());
-    let allowed_type = b.peel_option_u64();
-    let allowed_variant = b.peel_option_u64();
+    let type_id = b.peel_option_u64();
+    let variant_id = b.peel_option_u64();
     let min_quantity = b.peel_option_u64();
     let max_quantity = b.peel_option_u64();
-    allowed_type.do!(|t| keys.do_ref!(|key| assert!(key.type_id() == t, EItemTypeNotAllowed)));
-    allowed_variant.do!(
-        |v| keys.do_ref!(|key| assert!(key.variant_id() == v, EItemVariantNotAllowed)),
-    );
-    min_quantity.do!(|m| assert!(total >= m, EQuantityBelowMin));
-    max_quantity.do!(|m| assert!(total <= m, EQuantityAboveMax));
+    ItemRequirement { type_id, variant_id, min_quantity, max_quantity }
+}
+
+/// Abort unless each of `keys` is the rule's type and variant.
+fun assert_keys_allowed(rule: &ItemRequirement, keys: &vector<VariantKey>) {
+    rule.type_id.do!(|t| keys.do_ref!(|key| assert!(key.type_id() == t, EItemTypeNotAllowed)));
+    rule
+        .variant_id
+        .do!(|v| keys.do_ref!(|key| assert!(key.variant_id() == v, EItemVariantNotAllowed)));
+}
+
+/// The rule for everything one requirement moves: each of `keys` must be the
+/// allowed type and variant, and `total` quantity must be within the bounds.
+fun enforce_batch_rule(requirement: &Requirement, keys: &vector<VariantKey>, total: u64) {
+    let rule = decode_rule(requirement);
+    assert_keys_allowed(&rule, keys);
+    rule.min_quantity.do!(|m| assert!(total >= m, EQuantityBelowMin));
+    rule.max_quantity.do!(|m| assert!(total <= m, EQuantityAboveMax));
+}
+
+/// The rule for a bridge batch. Each entry is one item bridged, so the rule's
+/// min applies to every entry: a min on the total would let many small items
+/// through that one bridge call refuses. The batch is non-empty, so that also
+/// covers the total. The max applies to the total, so one requirement never
+/// admits more than one bridge call could. The total is only summed against a
+/// max and stops there, so it can't overflow.
+fun enforce_bridge_batch_rule(
+    requirement: &Requirement,
+    keys: &vector<VariantKey>,
+    quantities: &vector<u64>,
+) {
+    let rule = decode_rule(requirement);
+    assert_keys_allowed(&rule, keys);
+    rule.min_quantity.do!(|m| quantities.do_ref!(|q| assert!(*q >= m, EQuantityBelowMin)));
+    rule.max_quantity.do!(|m| {
+        let mut total = 0;
+        quantities.do_ref!(|q| {
+            assert!(*q <= m - total, EQuantityAboveMax);
+            total = total + *q;
+        });
+    });
 }
 
 /// Abort unless `key` is in the entity's tenant.
