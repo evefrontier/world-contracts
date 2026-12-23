@@ -77,9 +77,10 @@ const EDuplicateGenerator: vector<u8> = b"Generator is listed more than once";
 
 const VERSION: u64 = 1;
 const NAME: vector<u8> = b"power_grid";
-/// Above this many ids, `set_modules_desired_online` walks the grid once
-/// instead of looking each id up; about where the walk gets cheaper.
-const SMALL_BATCH: u64 = 32;
+/// Above this many ids, `module_idxs` walks the grid once instead of looking
+/// each id up. Measured on a 150-module grid, the walk is cheaper from about 14
+/// ids; the crossover barely moves with the grid's size, since both grow with it.
+const SMALL_BATCH: u64 = 14;
 /// Cap on connected modules.
 const MAX_CONNECTED: u64 = 200;
 /// Cap on installed generators.
@@ -1280,7 +1281,7 @@ public(package) fun settle(grid: &mut PowerGrid, clock: &Clock) {
     // Nothing burns without elapsed time, so a second settle in the same
     // transaction is a no-op; skip its walk over every module.
     if (now_ms <= grid.last_settled_ms) return;
-    let (bays, on, _, _) = grid.project(now_ms);
+    let (bays, on, _, _) = grid.project_with(now_ms, false);
     grid.bays = bays;
     grid.last_settled_ms = now_ms.max(grid.last_settled_ms);
     if (!on) grid.on_at_last_settled = false;
@@ -1294,11 +1295,23 @@ public(package) fun settle(grid: &mut PowerGrid, clock: &Clock) {
 /// `DrawChanged` for each module whose grant moved. Walks the map by index, so
 /// it costs O(n).
 public(package) fun regrant(grid: &mut PowerGrid, entity_id: ID) {
-    if (grid.desired_firm_mw() > grid.capacity_mw()) grid.on_at_last_settled = false;
-    let draws = grid.draws_at(grid.effective_capacity_mw());
+    // As `draws_at(effective_capacity_mw())` after the trip check, with capacity
+    // computed once and the grants set in the same walk. Off, the trip check
+    // can't change anything, so capacity is not needed.
+    let firm_cost = grid.desired_firm_mw();
+    let mut capacity = 0;
+    if (grid.on_at_last_settled) {
+        capacity = grid.capacity_mw();
+        if (firm_cost > capacity) {
+            grid.on_at_last_settled = false;
+            capacity = 0;
+        };
+    };
+    let firm_fits = firm_cost <= capacity;
+    let mut leftover = if (firm_fits) capacity - firm_cost else 0;
     grid.modules.length().do!(|i| {
         let (module_id, state) = grid.modules.get_entry_by_idx_mut(i);
-        let draw = draws[i];
+        let draw = grant_of(state, firm_fits, &mut leftover);
         if (state.active_draw_at_last_settled != draw) {
             state.active_draw_at_last_settled = draw;
             event::emit(DrawChanged { entity_id, module_id: *module_id, active_draw: draw });
@@ -1631,6 +1644,61 @@ public(package) fun set_generators_max_output(
     });
 }
 
+/// `assert_module_specs` then `set_modules_power` with one lookup: abort
+/// unless each of `module_ids` needs `expected_power_reqs[i]` and is Firm
+/// exactly when `expected_firms[i]`, then set `power_reqs[i]` and `firms[i]`.
+public(package) fun set_modules_power_checked(
+    grid: &mut PowerGrid,
+    module_ids: &vector<u64>,
+    expected_power_reqs: &vector<u64>,
+    expected_firms: &vector<bool>,
+    power_reqs: &vector<u64>,
+    firms: &vector<bool>,
+) {
+    let count = module_ids.length();
+    assert!(
+        expected_power_reqs.length() == count && expected_firms.length() == count
+            && power_reqs.length() == count && firms.length() == count,
+        ELengthMismatch,
+    );
+    let idxs = grid.module_idxs(module_ids);
+    count.do!(|i| {
+        let (_, state) = grid.modules.get_entry_by_idx_mut(idxs[i]);
+        let spec = &mut state.module_spec;
+        let firm = spec.draw_kind == DrawKind::Firm;
+        assert!(
+            spec.power_req == expected_power_reqs[i] && firm == expected_firms[i],
+            EModuleSpecMismatch,
+        );
+        spec.power_req = power_reqs[i];
+        spec.draw_kind = draw_kind_of(firms[i]);
+    });
+}
+
+/// `assert_generator_outputs` then `set_generators_max_output` with one
+/// lookup per Generator: abort unless each of `generator_ids` is rated
+/// `expected_outputs[i]`, then rate it `max_outputs[i]`. Aborts if an id is
+/// listed twice.
+public(package) fun set_generators_max_output_checked(
+    grid: &mut PowerGrid,
+    generator_ids: &vector<u64>,
+    expected_outputs: &vector<u64>,
+    max_outputs: &vector<u64>,
+) {
+    let count = generator_ids.length();
+    assert!(expected_outputs.length() == count && max_outputs.length() == count, ELengthMismatch);
+    count.do!(|i| {
+        i.do!(|j| assert!(generator_ids[j] != generator_ids[i], EDuplicateGenerator));
+        let idx = grid
+            .generators
+            .get_idx_opt(&generator_ids[i])
+            .destroy_or!(abort EGeneratorNotConnected);
+        let (_, state) = grid.generators.get_entry_by_idx_mut(idx);
+        assert!(state.max_output_mw == expected_outputs[i], EGeneratorOutputMismatch);
+        state.max_output_mw = max_outputs[i];
+    });
+}
+
 public(package) fun manage_stash_permit(): Permit<ManageStash> {
     internal::permit<ManageStash>()
 }
@@ -1690,16 +1758,39 @@ fun draws_at(grid: &PowerGrid, capacity: u64): vector<u64> {
     let mut leftover = if (firm_fits) capacity - firm_cost else 0;
     vector::tabulate!(grid.modules.length(), |i| {
         let (_, state) = grid.modules.get_entry_by_idx(i);
-        let module_spec = state.module_spec;
-        if (!state.desired_online) 0
-        else if (module_spec.draw_kind == DrawKind::Firm) {
-            if (firm_fits) module_spec.power_req else 0
-        } else {
-            let grant = module_spec.power_req.min(leftover);
-            leftover = leftover - grant;
-            grant
-        }
+        grant_of(state, firm_fits, &mut leftover)
     })
+}
+
+/// A module's grant in a `draws_at` walk: its `power_req` if desired Firm and
+/// the Firm need fits, else for desired Elastic its `power_req` or what is
+/// `leftover`, taken from it. 0 while desired offline.
+fun grant_of(state: &ModuleState, firm_fits: bool, leftover: &mut u64): u64 {
+    if (!state.desired_online) return 0;
+    let power_req = state.module_spec.power_req;
+    if (state.module_spec.draw_kind == DrawKind::Firm) {
+        if (firm_fits) power_req else 0
+    } else {
+        let grant = power_req.min(*leftover);
+        *leftover = *leftover - grant;
+        grant
+    }
+}
+
+/// Desired Firm need, as `desired_firm_mw`, and desired Elastic need, both
+/// saturating, in one walk.
+fun desired_need(grid: &PowerGrid): (u64, u64) {
+    let mut firm = 0u64;
+    let mut elastic = 0u64;
+    grid.modules.length().do!(|i| {
+        let (_, state) = grid.modules.get_entry_by_idx(i);
+        if (state.desired_online) {
+            let power_req = state.module_spec.power_req;
+            if (state.module_spec.draw_kind == DrawKind::Firm) firm = firm.saturating_add(power_req)
+            else elastic = elastic.saturating_add(power_req);
+        };
+    });
+    (firm, elastic)
 }
 
 /// Abort if the grid is short of a `PowerGridRequirement`.
@@ -1849,56 +1940,87 @@ fun module_idxs(grid: &PowerGrid, module_ids: &vector<u64>): vector<u64> {
 /// steps are never stored, so a read matches a settle at any time. At most one
 /// step per pool in use.
 fun project(grid: &PowerGrid, now_ms: u64): (VecMap<u64, FuelBayState>, bool, u64, vector<u64>) {
-    let draws = vector::tabulate!(grid.modules.length(), |i| {
+    grid.project_with(now_ms, true)
+}
+
+/// `project`, but the draws come back empty unless `with_draws`, which saves
+/// building them for callers that only need the bays.
+fun project_with(
+    grid: &PowerGrid,
+    now_ms: u64,
+    with_draws: bool,
+): (VecMap<u64, FuelBayState>, bool, u64, vector<u64>) {
+    let mut used = 0;
+    let mut draws = vector[];
+    grid.modules.length().do!(|i| {
         let (_, state) = grid.modules.get_entry_by_idx(i);
-        state.active_draw_at_last_settled
+        used = used + state.active_draw_at_last_settled;
+        if (with_draws) draws.push_back(state.active_draw_at_last_settled);
     });
-    let capacity = grid.effective_capacity_of(&grid.bays);
-    let (bays, on, capacity, draws, _) = grid.step(
+    // `effective_capacity_of` and the first step's burn inputs from one blend.
+    let (rates, capacity) = if (grid.on_at_last_settled) {
+        let (rates, capacity) = grid.rates_and_capacity(&pools_of(&grid.bays));
+        (option::some(rates), capacity)
+    } else (option::none(), 0);
+    let (bays, on, capacity, stepped, _) = grid.step(
         grid.bays,
         grid.on_at_last_settled,
         capacity,
-        draws,
+        used.min(capacity),
+        rates,
         grid.last_settled_ms,
         now_ms,
     );
+    if (stepped && with_draws) draws = grid.draws_at(capacity);
     (bays, on, capacity, draws)
 }
 
-/// Step `bays` from `from_ms` to `until_ms` at `on`, `capacity` and `draws`,
-/// through each pool's run-out (see `project`). Also returns when each pool
-/// that ran dry did, by fuel type.
+/// Step `bays` from `from_ms` to `until_ms` at `on`, `capacity` and `load`
+/// (`load_of` the draws), through each pool's run-out (see `project`). `rates`
+/// are the burn inputs of `bays` if the caller has them. After each step the
+/// grants are `draws_at(capacity)`, so only their load is tracked: Firm need if
+/// it fits plus Elastic need, capped at capacity. Returns the bays, on,
+/// capacity, whether any step ran (else the draws are unchanged), and when
+/// each pool that ran dry did, by fuel type.
 fun step(
     grid: &PowerGrid,
     mut bays: VecMap<u64, FuelBayState>,
     mut on: bool,
     mut capacity: u64,
-    mut draws: vector<u64>,
+    mut load: u64,
+    mut rates: Option<vector<PoolRate>>,
     from_ms: u64,
     until_ms: u64,
-): (VecMap<u64, FuelBayState>, bool, u64, vector<u64>, VecMap<u64, u64>) {
+): (VecMap<u64, FuelBayState>, bool, u64, bool, VecMap<u64, u64>) {
     let mut run_outs = vec_map::empty();
     let mut at = from_ms;
+    let mut stepped = false;
+    let mut firm = 0;
+    let mut elastic = 0;
     while (until_ms > at) {
-        let load = load_of(&draws, capacity);
         if (load == 0) break;
-        let rates = grid.pool_rates(&pools_of(&bays));
-        let step = first_run_out(&rates, capacity, load, until_ms - at);
+        if (!stepped) (firm, elastic) = grid.desired_need();
+        let step_rates = if (rates.is_some()) rates.extract()
+        else grid.pool_rates(&pools_of(&bays));
+        let step = first_run_out(&step_rates, capacity, load, until_ms - at);
         at = at + step;
-        rates.do_ref!(|rate| {
+        step_rates.do_ref!(|rate| {
             let burn = rate_burn(rate, capacity, load, step);
             if (burn >= (rate.quantity as u128)) run_outs.insert(rate.fuel_type, at);
             let burn = burn.min(rate.quantity as u128) as u64;
             take_from_online_bays(&mut bays, option::some(rate.fuel_type), burn);
         });
-        capacity = grid.capacity_of(&bays);
-        if (grid.desired_firm_mw() > capacity) {
+        let (next_rates, next_capacity) = grid.rates_and_capacity(&pools_of(&bays));
+        capacity = next_capacity;
+        if (firm > capacity) {
             on = false;
             capacity = 0;
         };
-        draws = grid.draws_at(capacity);
+        load = if (firm <= capacity) firm.saturating_add(elastic).min(capacity) else 0;
+        rates.fill(next_rates);
+        stepped = true;
     };
-    (bays, on, capacity, draws, run_outs)
+    (bays, on, capacity, stepped, run_outs)
 }
 
 /// Every pool with `bays`, `on`, `capacity` and `draws` as `project` returns
@@ -1917,7 +2039,8 @@ fun pool_views(
         *bays,
         on,
         capacity,
-        *draws,
+        load_of(draws, capacity),
+        option::none(),
         now_ms,
         std::u64::max_value!(),
     );
@@ -1974,10 +2097,19 @@ fun load_of(draws: &vector<u64>, capacity: u64): u64 {
 
 /// Burn inputs of each pool that has a supplying Generator, given `pools`.
 fun pool_rates(grid: &PowerGrid, pools: &VecMap<u64, Fuel>): vector<PoolRate> {
+    let (rates, _) = grid.rates_and_capacity(pools);
+    rates
+}
+
+/// `pool_rates` and the capacity the same `pools` give (`capacity_of` their
+/// bays), in one walk over the Generators.
+fun rates_and_capacity(grid: &PowerGrid, pools: &VecMap<u64, Fuel>): (vector<PoolRate>, u64) {
     let mut rates = vector<PoolRate>[];
+    let mut capacity = 0u64;
     grid.generators.length().do!(|i| {
         let (_, state) = grid.generators.get_entry_by_idx(i);
         let output = output_from(pools, state);
+        capacity = capacity.saturating_add(output);
         if (output > 0) {
             let fuel_type = burning_type(pools, state).destroy_some();
             let pool = &pools[&fuel_type];
@@ -1996,7 +2128,7 @@ fun pool_rates(grid: &PowerGrid, pools: &VecMap<u64, Fuel>): vector<PoolRate> {
             rate.outputs.push_back(output);
         };
     });
-    rates
+    (rates, capacity)
 }
 
 /// A pool's burn over `elapsed_ms` at `load` of `capacity`, uncapped.
@@ -2044,11 +2176,6 @@ fun capacity_of(grid: &PowerGrid, bays: &VecMap<u64, FuelBayState>): u64 {
         total = total.saturating_add(output_from(&pools, state));
     });
     total
-}
-
-/// `capacity_of` while the grid is on, else 0.
-fun effective_capacity_of(grid: &PowerGrid, bays: &VecMap<u64, FuelBayState>): u64 {
-    if (grid.on_at_last_settled) grid.capacity_of(bays) else 0
 }
 
 /// A Generator's output with `pools` from `pools_of`, MW at `SCALE`: rated output
@@ -2245,4 +2372,266 @@ public fun toggled_fields(toggled: &PowerToggled): (ID, bool) {
 #[test_only]
 public fun draw_changed_fields(draw_changed: &DrawChanged): (ID, u64, u64) {
     (draw_changed.entity_id, draw_changed.module_id, draw_changed.active_draw)
+}
+
+/// A grid built from parts, for tests that compare settles and regrants.
+#[test_only]
+public fun new_for_testing(
+    on: bool,
+    last_settled_ms: u64,
+    modules: VecMap<u64, ModuleState>,
+    generators: VecMap<u64, GeneratorState>,
+    bays: VecMap<u64, FuelBayState>,
+): PowerGrid {
+    PowerGrid {
+        on_at_last_settled: on,
+        last_settled_ms,
+        modules,
+        generators,
+        bays,
+        stashed: vec_map::empty(),
+    }
+}
+
+#[test_only]
+public fun module_state_for_testing(
+    module_spec: ModulePowerSpec,
+    desired_online: bool,
+    active_draw: u64,
+): ModuleState {
+    ModuleState { module_spec, desired_online, active_draw_at_last_settled: active_draw }
+}
+
+#[test_only]
+public fun generator_state_for_testing(
+    fuel_type: u64,
+    selectable_fuel_types: vector<u64>,
+    max_output_mw: u64,
+    impulse_limit: u64,
+    volatility_limit: u64,
+    online: bool,
+): GeneratorState {
+    GeneratorState {
+        fuel_type,
+        selectable_fuel_types,
+        max_output_mw,
+        impulse_limit,
+        volatility_limit,
+        online,
+    }
+}
+
+#[test_only]
+public fun bay_state_for_testing(capacity: u64, online: bool, fuel: Fuel): FuelBayState {
+    FuelBayState { capacity, containment_rating: 0, online, fuel }
+}
+
+#[test_only]
+public fun copy_for_testing(grid: &PowerGrid): PowerGrid {
+    PowerGrid {
+        on_at_last_settled: grid.on_at_last_settled,
+        last_settled_ms: grid.last_settled_ms,
+        modules: grid.modules,
+        generators: grid.generators,
+        bays: grid.bays,
+        stashed: grid.stashed,
+    }
+}
+
+#[test_only]
+public fun destroy_for_testing(grid: PowerGrid) {
+    let PowerGrid { .. } = grid;
+}
+
+/// Abort unless the two grids hold the same state.
+#[test_only]
+public fun assert_same_for_testing(a: &PowerGrid, b: &PowerGrid) {
+    assert!(a.on_at_last_settled == b.on_at_last_settled);
+    assert!(a.last_settled_ms == b.last_settled_ms);
+    assert!(a.modules == b.modules);
+    assert!(a.generators == b.generators);
+    assert!(a.bays == b.bays);
+    assert!(a.stashed == b.stashed);
+}
+
+/// `project` as a test sees it.
+#[test_only]
+public fun project_for_testing(
+    grid: &PowerGrid,
+    now_ms: u64,
+): (VecMap<u64, FuelBayState>, bool, u64, vector<u64>) {
+    grid.project(now_ms)
+}
+
+/// Run-outs `projected_pools` reports, from `project` at `now_ms`.
+#[test_only]
+public fun pool_views_for_testing(grid: &PowerGrid, now_ms: u64): VecMap<u64, PoolView> {
+    let (bays, on, capacity, draws) = grid.project(now_ms);
+    grid.pool_views(&bays, &pools_of(&bays), on, capacity, &draws, now_ms)
+}
+
+/// `module_idxs` as a test sees it.
+#[test_only]
+public fun module_idxs_for_testing(grid: &PowerGrid, module_ids: &vector<u64>): vector<u64> {
+    grid.module_idxs(module_ids)
+}
+
+// The settle and regrant before the walks were merged, kept as the reference
+// the merged ones must match exactly.
+
+#[test_only]
+public fun settle_reference(grid: &mut PowerGrid, now_ms: u64) {
+    if (now_ms <= grid.last_settled_ms) return;
+    let (bays, on, _, _) = grid.project_reference(now_ms);
+    grid.bays = bays;
+    grid.last_settled_ms = now_ms.max(grid.last_settled_ms);
+    if (!on) grid.on_at_last_settled = false;
+}
+
+#[test_only]
+public fun regrant_reference(grid: &mut PowerGrid, entity_id: ID) {
+    if (grid.desired_firm_mw() > grid.capacity_mw()) grid.on_at_last_settled = false;
+    let draws = grid.draws_at_reference(grid.effective_capacity_mw());
+    grid.modules.length().do!(|i| {
+        let (module_id, state) = grid.modules.get_entry_by_idx_mut(i);
+        let draw = draws[i];
+        if (state.active_draw_at_last_settled != draw) {
+            state.active_draw_at_last_settled = draw;
+            event::emit(DrawChanged { entity_id, module_id: *module_id, active_draw: draw });
+        };
+    });
+}
+
+#[test_only]
+public fun project_reference(
+    grid: &PowerGrid,
+    now_ms: u64,
+): (VecMap<u64, FuelBayState>, bool, u64, vector<u64>) {
+    let draws = vector::tabulate!(grid.modules.length(), |i| {
+        let (_, state) = grid.modules.get_entry_by_idx(i);
+        state.active_draw_at_last_settled
+    });
+    let capacity = if (grid.on_at_last_settled) grid.capacity_of(&grid.bays) else 0;
+    let (bays, on, capacity, draws, _) = grid.step_reference(
+        grid.bays,
+        grid.on_at_last_settled,
+        capacity,
+        draws,
+        grid.last_settled_ms,
+        now_ms,
+    );
+    (bays, on, capacity, draws)
+}
+
+/// Run-outs from the reference step, as `pool_views` finds them.
+#[test_only]
+public fun run_outs_reference(grid: &PowerGrid, now_ms: u64): VecMap<u64, u64> {
+    let (bays, on, capacity, draws) = grid.project_reference(now_ms);
+    let (_, _, _, _, run_outs) = grid.step_reference(
+        bays,
+        on,
+        capacity,
+        draws,
+        now_ms,
+        std::u64::max_value!(),
+    );
+    run_outs
+}
+
+#[test_only]
+fun step_reference(
+    grid: &PowerGrid,
+    mut bays: VecMap<u64, FuelBayState>,
+    mut on: bool,
+    mut capacity: u64,
+    mut draws: vector<u64>,
+    from_ms: u64,
+    until_ms: u64,
+): (VecMap<u64, FuelBayState>, bool, u64, vector<u64>, VecMap<u64, u64>) {
+    let mut run_outs = vec_map::empty();
+    let mut at = from_ms;
+    while (until_ms > at) {
+        let load = load_of(&draws, capacity);
+        if (load == 0) break;
+        let rates = grid.pool_rates_reference(&pools_of(&bays));
+        let step = first_run_out(&rates, capacity, load, until_ms - at);
+        at = at + step;
+        rates.do_ref!(|rate| {
+            let burn = rate_burn(rate, capacity, load, step);
+            if (burn >= (rate.quantity as u128)) run_outs.insert(rate.fuel_type, at);
+            let burn = burn.min(rate.quantity as u128) as u64;
+            take_from_online_bays(&mut bays, option::some(rate.fuel_type), burn);
+        });
+        capacity = grid.capacity_of(&bays);
+        if (grid.desired_firm_mw() > capacity) {
+            on = false;
+            capacity = 0;
+        };
+        draws = grid.draws_at_reference(capacity);
+    };
+    (bays, on, capacity, draws, run_outs)
+}
+
+#[test_only]
+fun draws_at_reference(grid: &PowerGrid, capacity: u64): vector<u64> {
+    let mut firm_cost = 0u64;
+    grid.modules.length().do!(|i| {
+        let (_, state) = grid.modules.get_entry_by_idx(i);
+        if (state.desired_online && state.module_spec.draw_kind == DrawKind::Firm) {
+            firm_cost = firm_cost.saturating_add(state.module_spec.power_req);
+        };
+    });
+    let firm_fits = firm_cost <= capacity;
+    let mut leftover = if (firm_fits) capacity - firm_cost else 0;
+    vector::tabulate!(grid.modules.length(), |i| {
+        let (_, state) = grid.modules.get_entry_by_idx(i);
+        let module_spec = state.module_spec;
+        if (!state.desired_online) 0
+        else if (module_spec.draw_kind == DrawKind::Firm) {
+            if (firm_fits) module_spec.power_req else 0
+        } else {
+            let grant = module_spec.power_req.min(leftover);
+            leftover = leftover - grant;
+            grant
+        }
+    })
+}
+
+#[test_only]
+fun pool_rates_reference(grid: &PowerGrid, pools: &VecMap<u64, Fuel>): vector<PoolRate> {
+    let mut rates = vector<PoolRate>[];
+    grid.generators.length().do!(|i| {
+        let (_, state) = grid.generators.get_entry_by_idx(i);
+        let output = output_from(pools, state);
+        if (output > 0) {
+            let fuel_type = burning_type(pools, state).destroy_some();
+            let pool = &pools[&fuel_type];
+            let idx = rates.find_index!(|rate| rate.fuel_type == fuel_type);
+            if (idx.is_none()) {
+                rates.push_back(PoolRate {
+                    fuel_type: copy fuel_type,
+                    quantity: pool.quantity,
+                    impulses: vector[],
+                    outputs: vector[],
+                });
+            };
+            let last = rates.length() - 1;
+            let rate = &mut rates[idx.destroy_or!(last)];
+            rate.impulses.push_back(fuel_math::usable_impulse(pool.impulse, state.impulse_limit));
+            rate.outputs.push_back(output);
+        };
+    });
+    rates
+}
+
+/// `module_idxs` with each id looked up on its own, whatever the batch size.
+#[test_only]
+public fun module_idxs_reference(grid: &PowerGrid, module_ids: &vector<u64>): vector<u64> {
+    let count = module_ids.length();
+    let mut sorted = *module_ids;
+    sorted.insertion_sort_by!(|a, b| *a <= *b);
+    if (count > 1) (count - 1).do!(|i| assert!(sorted[i] < sorted[i + 1], EDuplicateModule));
+    module_ids.map_ref!(|module_id| {
+        grid.modules.get_idx_opt(module_id).destroy_or!(abort EModuleNotConnected)
+    })
 }

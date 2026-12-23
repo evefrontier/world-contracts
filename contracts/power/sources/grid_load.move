@@ -408,6 +408,53 @@ public fun admin_set_power_specs(
     req.enqueue(frame);
 }
 
+/// `admin_set_power_specs` that first checks each module still has the spec the
+/// caller read: aborts unless `module_ids[i]` needs `expected_power_reqs[i]`
+/// and is Firm exactly when `expected_firms[i]`, as `power_grid::assert_module_specs`
+/// does. Same requirement, events and result as the two calls in a row, with
+/// one lookup of the modules instead of two.
+public fun admin_set_power_specs_checked(
+    entity: &mut Entity,
+    req: &mut Request,
+    module_ids: vector<u64>,
+    expected_power_reqs: vector<u64>,
+    expected_firms: vector<bool>,
+    power_reqs: vector<u64>,
+    firms: vector<bool>,
+    clock: &Clock,
+) {
+    assert!(!module_ids.is_empty(), ENoModules);
+    let entity_id = entity.id();
+    let entity_key = entity.key();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_power_spec_permit(),
+    );
+    grid.settle(clock);
+    grid.set_modules_power_checked(
+        &module_ids,
+        &expected_power_reqs,
+        &expected_firms,
+        &power_reqs,
+        &firms,
+    );
+    grid.regrant(entity_id);
+    module_ids
+        .length()
+        .do!(
+            |i| event::emit(PowerSpecChanged {
+                entity_id,
+                entity_key,
+                module_id: module_ids[i],
+                power_req: power_reqs[i],
+                draw_kind: power_grid::draw_kind_of(firms[i]),
+            }),
+        );
+    frame.require(admin_service::admin_requirement());
+    req.enqueue(frame);
+}
+
 /// Abort unless the module in the next `OnlineRequirement` holds a grant of the
 /// required draw kind and size. A module that needs no power passes while it
 /// is desired online and the grid is on, fuel or not. Settles first, so a grid

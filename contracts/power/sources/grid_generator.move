@@ -395,6 +395,44 @@ public fun admin_set_generator_outputs(
     req.enqueue(frame);
 }
 
+/// `admin_set_generator_outputs` that first checks each Generator is still
+/// rated `expected_outputs[i]`, as `power_grid::assert_generator_outputs`
+/// does. Same requirement, events and result as the two calls in a row, with
+/// one lookup per Generator instead of three.
+public fun admin_set_generator_outputs_checked(
+    entity: &mut Entity,
+    req: &mut Request,
+    generator_ids: vector<u64>,
+    expected_outputs: vector<u64>,
+    max_outputs: vector<u64>,
+    clock: &Clock,
+) {
+    assert!(!generator_ids.is_empty(), ENoGenerators);
+    max_outputs.do_ref!(|max_output_mw| assert!(*max_output_mw > 0, EZeroOutput));
+    let entity_id = entity.id();
+    let entity_key = entity.key();
+    let (_requirement, mut frame, grid) = power_grid::take_grid(
+        entity,
+        req,
+        power_grid::admin_set_generator_output_permit(),
+    );
+    grid.settle(clock);
+    grid.set_generators_max_output_checked(&generator_ids, &expected_outputs, &max_outputs);
+    grid.regrant(entity_id);
+    generator_ids
+        .length()
+        .do!(
+            |i| event::emit(GeneratorOutputChanged {
+                entity_id,
+                entity_key,
+                generator_id: generator_ids[i],
+                max_output_mw: max_outputs[i],
+            }),
+        );
+    frame.require(admin_service::admin_requirement());
+    req.enqueue(frame);
+}
+
 /// Abort unless a Generator meets the next `GeneratorRequirement`.
 public fun assert_generator(entity: &mut Entity, req: &mut Request) {
     let (requirement, frame, grid) = power_grid::take_grid(
