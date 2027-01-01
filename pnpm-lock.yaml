@@ -168,8 +168,8 @@ catalogs:
       specifier: ^3.0.1
       version: 3.0.1
     '@noble/hashes':
-      specifier: ^2.4.0
-      version: 2.4.0
+      specifier: ^2.5.1
+      version: 2.5.1
     '@types/node':
       specifier: ^26.6.11
       version: 26.6.11
@@ -200,8 +200,8 @@ importers:
         specifier: ^3.0.1
         version: 3.0.1(typescript@5.9.3)
       '@noble/hashes':
-        specifier: ^2.4.0
-        version: 2.4.0
+        specifier: ^2.5.1
+        version: 2.5.1
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
@@ -232,7 +232,7 @@ importers:
     dependencies:
       '@noble/hashes':
         specifier: 'catalog:'
-        version: 2.4.0
+        version: 2.5.1
     devDependencies:
       '@mysten/sui':
         specifier: 'catalog:'
@@ -559,6 +559,10 @@ packages:
 
   '@noble/hashes@2.4.0':
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/hashes@2.5.1':
+    resolution: {integrity: sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==}
     engines: {node: '>= 20.19.0'}
 
   '@noble/post-quantum@0.7.1':
@@ -1222,7 +1226,7 @@ snapshots:
       '@mysten/bcs': 2.1.4
       '@mysten/utils': 0.4.2
       '@noble/curves': 2.4.0
-      '@noble/hashes': 2.4.0
+      '@noble/hashes': 2.5.1
       '@noble/post-quantum': 0.7.1
       '@protobuf-ts/grpcweb-transport': 2.11.1
       '@protobuf-ts/runtime': 2.11.1
@@ -1248,6 +1252,8 @@ snapshots:
       '@noble/hashes': 2.4.0
 
   '@noble/hashes@2.4.0': {}
+
+  '@noble/hashes@2.5.1': {}
 
   '@noble/post-quantum@0.7.1':
     dependencies:
