@@ -33,10 +33,10 @@
   "author": "EVE Frontier",
   "license": "MIT",
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.12",
     "@types/node": "^26.6.11",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.3",
+    "lint-staged": "^17.7.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   }
