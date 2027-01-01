@@ -147,7 +147,7 @@ jobs:
       - name: Mint records PR token
         id: app-token
         if: ${{ always() && steps.deploy.outcome != 'skipped' && vars.RECORDS_APP_CLIENT_ID != '' }}
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RECORDS_APP_CLIENT_ID }}
           private-key: ${{ secrets.RECORDS_APP_PRIVATE_KEY }}
@@ -203,7 +203,7 @@ jobs:
         id: wallet-core-token
         if: ${{ always() && steps.deploy.outcome != 'skipped' && vars.WALLET_CORE_DISPATCH_APP_CLIENT_ID != '' }}
         continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.WALLET_CORE_DISPATCH_APP_CLIENT_ID }}
           private-key: ${{ secrets.WALLET_CORE_DISPATCH_APP_PRIVATE_KEY }}
