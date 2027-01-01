@@ -13,6 +13,6 @@ catalog:
   dotenv: ^18.0.10
   prettier: ^3.10.1
   typescript: ^5.9.3
-  tsx: ^4.23.15
+  tsx: ^4.23.17
   "@types/node": ^26.6.11
   vitest: ^5.1.2
