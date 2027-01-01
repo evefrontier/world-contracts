@@ -6,7 +6,7 @@ allowBuilds:
 
 # Single source of truth for shared dependency versions across the workspace.
 catalog:
-  "@mysten/sui": ^3.0.1
+  "@mysten/sui": ^3.2.0
   "@mysten/bcs": ^2.1.4
   "@mysten/prettier-plugin-move": ^0.5.0
   "@noble/hashes": ^2.4.0

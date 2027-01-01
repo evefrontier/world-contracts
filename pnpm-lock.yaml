@@ -165,8 +165,8 @@ settings:
 catalogs:
   default:
     '@mysten/sui':
-      specifier: ^3.0.1
-      version: 3.0.1
+      specifier: ^3.2.0
+      version: 3.2.0
     '@noble/hashes':
       specifier: ^2.4.0
       version: 2.4.0
@@ -197,8 +197,8 @@ importers:
         specifier: ^0.5.0
         version: 0.5.0
       '@mysten/sui':
-        specifier: ^3.0.1
-        version: 3.0.1(typescript@5.9.3)
+        specifier: ^3.2.0
+        version: 3.2.0(typescript@5.9.3)
       '@noble/hashes':
         specifier: ^2.4.0
         version: 2.4.0
@@ -236,7 +236,7 @@ importers:
     devDependencies:
       '@mysten/sui':
         specifier: 'catalog:'
-        version: 3.0.1(typescript@5.9.3)
+        version: 3.2.0(typescript@5.9.3)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -542,8 +542,8 @@ packages:
     resolution: {integrity: sha512-/IV/LfB0E7fdLM9O6x32ogD0pKAtM5DjHdKCzchI2h+y5whv3PXLKrY2PtJE2dex+ENO8PHk2uZ8+eIFlZB7WA==}
     hasBin: true
 
-  '@mysten/sui@3.0.1':
-    resolution: {integrity: sha512-humKrLNPyScafqwbl2axfffWO9YVK3blAkxHJyBy4tid5CZ1P19NIRlHv659oa8DhR8KeGpCTeb9/8xcoIDKkQ==}
+  '@mysten/sui@3.2.0':
+    resolution: {integrity: sha512-DcMEpeh1KK4+igTSLxC5kCz3b8hOdvqu4Hzg4YP1r+aVR51LmJFqixt9uBrSHY5N/aBDBKYhv4ZkPS4AZnmIIA==}
     engines: {node: '>=22'}
 
   '@mysten/utils@0.4.2':
@@ -1216,7 +1216,7 @@ snapshots:
       prettier: 3.10.1
       web-tree-sitter: 0.20.8
 
-  '@mysten/sui@3.0.1(typescript@5.9.3)':
+  '@mysten/sui@3.2.0(typescript@5.9.3)':
     dependencies:
       '@graphql-typed-document-node/core': 3.2.0(graphql@17.1.0)
       '@mysten/bcs': 2.1.4
